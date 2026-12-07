@@ -204,35 +204,68 @@ def main(local_folder, plugin_name, plugin_desc, output_dir):
 
     print('All done!')
 
+def fix_model_views(model_header, tag_map, geom, geom_data, model, model_data):
+    core_tag = codec.String(geom.collection_reference_tag)
+    if core_tag not in tag_map.get('core', {}):
+        return
+
+    (core_header, core_tag_data) = tag_map['core'][core_tag]
+    core = myth_collection.parse_collection_ref(core_tag_data)
+    coll_tag = codec.String(core.collection_tag)
+    if coll_tag not in tag_map.get('.256', {}):
+        return
+
+    (coll_header, coll_tag_data) = tag_map['.256'][coll_tag]
+    if not coll_tag_data:
+        return
+
+    coll_head = myth_collection.parse_collection_header(coll_tag_data)
+    return myth_model.fix_model_views(
+        model_header,
+        geom, geom_data,
+        model, model_data,
+        coll_head, coll_tag_data
+    )
+
 def fix_tfl_models(tag_map):
     for model_id, (model_header, model_tag_data) in tag_map.get('mode', {}).items():
         model = myth_model.parse_model(model_tag_data)
-        geom_tag = codec.String(model.geometry_tag)
-        if geom_tag in tag_map.get('geom', {}):
-            (geom_header, geom_tag_data) = tag_map['geom'][geom_tag]
-            geom = myth_model.parse_geom(myth_headers.game_version(geom_header), geom_tag_data)
-            (new_geom, new_geom_data, new_model, new_model_data) = myth_model.fix_tfl_model(
-                model_header,
-                geom, myth_headers.content(geom_tag_data),
-                model, myth_headers.content(model_tag_data)
-            )
-            new_geom_header = myth_headers.normalise_tag_header(
-                geom_header,
-                tag_data_size=len(new_geom_data)
-            )
-            tag_map['geom'][new_geom_header.tag_id] = (
-                new_geom_header, new_geom_header.value + new_geom_data
-            )
-            new_model_header = myth_headers.normalise_tag_header(
-                model_header,
-                tag_data_size=len(new_model_data)
-            )
+        model_data = bytearray(myth_headers.content(model_tag_data))
 
-            tag_map['mode'][new_model_header.tag_id] = (
-                new_model_header, new_model_header.value + new_model_data
-            )
-        else:
+        geom_tag = codec.String(model.geometry_tag)
+        if geom_tag not in tag_map.get('geom', {}):
             print('missing geom for model', model_id, geom_tag)
+            return
+
+        (geom_header, geom_tag_data) = tag_map['geom'][geom_tag]
+        geom = myth_model.parse_geom(myth_headers.game_version(geom_header), geom_tag_data)
+        geom_data = myth_headers.content(geom_tag_data)
+
+        # Fix permutations that have wrapped view indices (updates model_data in place)
+        fix_model_views(model_header, tag_map, geom, geom_data, model, model_data)
+
+        # Split edges to match new cell tesselation
+        (
+            new_geom, new_geom_data, new_model, new_model_data, split_count
+        ) = myth_model.fix_tfl_model(geom, geom_data, model, model_data)
+        if split_count > 0:
+            print(f'- {model_header.name} split: {split_count}')
+
+        new_geom_header = myth_headers.normalise_tag_header(
+            geom_header,
+            tag_data_size=len(new_geom_data)
+        )
+        tag_map['geom'][new_geom_header.tag_id] = (
+            new_geom_header, new_geom_header.value + new_geom_data
+        )
+        new_model_header = myth_headers.normalise_tag_header(
+            model_header,
+            tag_data_size=len(new_model_data)
+        )
+
+        tag_map['mode'][new_model_header.tag_id] = (
+            new_model_header, new_model_header.value + new_model_data
+        )
 
 def prompt(plugin_path, text):
     exists = "[Exists] " if plugin_path.exists() else ""
@@ -315,8 +348,6 @@ def read_tags(root_dir):
                 yield (header, tag_data)
 
 # TODO:
-
-# fix_model_views.cpp
 
 # mesh
 # - mesh lod deviation - silvermines graves. homecoming 2 knot models. possible oak rotation related bug

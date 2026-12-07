@@ -5,6 +5,7 @@ import os
 
 import codec
 import myth_headers
+import myth_collection
 import mesh_tag
 
 DEBUG = (os.environ.get('DEBUG') == '1')
@@ -12,7 +13,7 @@ DEBUG = (os.environ.get('DEBUG') == '1')
 MAXIMUM_MATERIALS_PER_GEOMETRY = 32
 ModelPermutationFmt = ('ModelPermutation', [
     ('H', 'collection_reference_permutation'),
-    ('32s', 'frames', codec.list_pack('ModelPermutationFrames', MAXIMUM_MATERIALS_PER_GEOMETRY, '>b')),
+    ('32s', 'views', codec.list_pack('ModelPermutationFrames', MAXIMUM_MATERIALS_PER_GEOMETRY, '>b')),
     ('26x', None),
     ('2x', None),
     ('2x', None),
@@ -268,7 +269,7 @@ def print_model_info(model, data):
     model_data = myth_headers.content(data)
     permutations = model_permutations(model, model_data)
     for p in permutations:
-        print(p.collection_reference_permutation, p.frames)
+        print(p.collection_reference_permutation, p.views)
 
     vertex_flags = model_vertex_flags(model, model_data)
     print('vertex_flags', vertex_flags)
@@ -320,17 +321,39 @@ def tfl2sb_geom(tfl_header, geom_data):
     sb_header = myth_headers.tfl2sb(tfl_header, sb_full_content)
     return (sb_header, sb_full_content)
 
-def fix_tfl_model(model_header, geom, geom_data, model, model_data):
+def fix_model_views(
+    model_header, geom, geom_data, model, model_data, coll_head, coll_data
+):
+    permutations = model_permutations(model, model_data)
+    materials = geom_materials(geom, geom_data)
+    for perm_idx, perm in enumerate(permutations):
+        # p.views
+        for mat_idx, mat in enumerate(materials):
+            seqs = myth_collection.parse_sequences(coll_data, coll_head)
+            if mat.sequence_index > len(seqs) - 1:
+                continue
+
+            sequence = seqs[mat.sequence_index]
+            md = sequence['metadata']
+            original_view = perm.views[mat_idx]
+            if original_view > -1 and original_view >= md.number_of_views:
+                perm.views[mat_idx] = original_view % md.number_of_views
+                print(f'Fix Model Permutations: Model {model_header.name} perm {perm_idx} material {mat_idx} had invalid view {original_view} (view count was {md.number_of_views}), corrected to {perm.views[mat_idx]}')
+
+
+    permutations_start = model.data_offset + model.permutations_offset
+    permutations_end = permutations_start + model.permutations_size
+    model_data[permutations_start:permutations_end] = permutations.value
+
+def fix_tfl_model(geom, geom_data, model, model_data):
     split_count = 0
     # Do three passes to cover potentially all three sides of an existing triangle
     for i in range(3):
         (geom, geom_data, model, model_data, split_count) = fix_tfl_model_pass(
             geom, geom_data, model, model_data, split_count
         )
-    if split_count > 0:
-        print(f'- {model_header.name} split: {split_count}')
 
-    return (geom, geom_data, model, model_data)
+    return (geom, geom_data, model, model_data, split_count)
 
 def fix_tfl_model_pass(geom, geom_data, model, model_data, split_count):
     vertex_flags = model_vertex_flags(model, model_data)
@@ -490,15 +513,17 @@ def split_surface(geom, geom_data, model, model_data, surf_idx, edge):
     geometry_vertex_size = len(new_vertex_flags)
     new_model_values += new_vertex_flags
 
-    # Unchanged - except offset
+    # Get new offset
     permutations_offset = len(new_model_values)
+    # Get unchanged existing data
     permutations_start = model.data_offset + model.permutations_offset
     permutations_end = permutations_start + model.permutations_size
     permutations_data = model_data[permutations_start:permutations_end]
     new_model_values += permutations_data
 
-    # Unchanged - except offset
+    # Get new offset
     mesh_cell_offset = len(new_model_values)
+    # Get unchanged existing data
     mesh_cell_start = model.data_offset + model.mesh_cell_offset
     mesh_cell_end = mesh_cell_start + model.mesh_cell_size
     mesh_cell_data = model_data[mesh_cell_start:mesh_cell_end]
