@@ -1017,6 +1017,20 @@ def tfl2sb_collection(tfl_header, tag_content, tag_map, coll_map, skip_rle):
         total_hue_end = total_hue_start + coll_header.hue_changes_size
         sb_data[total_hue_start:total_hue_end] = huedata
 
+    # 2c. Fix data_size to match the actual data size
+    data_size = len(sb_data) - get_offset(coll_header, 0)
+    if coll_header.data_size != data_size:
+        print(
+            f'DATAMISMATCH {tfl_header.tag_id} '
+            f'orig={coll_header.data_size} '
+            f'actual={data_size} '
+            f'diff={coll_header.data_size - data_size} '
+            f'full={len(sb_data)}'
+        )
+        new_coll_header = coll_header._replace(data_size=data_size)
+        coll_header_start = myth_headers.TAG_HEADER_SIZE
+        coll_header_end = coll_header_start + coll_header.data_offset
+        sb_data[coll_header_start:coll_header_end] = new_coll_header.value
 
     # 3. Make new SB headers
     return (sb_header, myth_headers.content(bytes(sb_data)))
