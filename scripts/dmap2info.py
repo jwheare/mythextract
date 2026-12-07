@@ -76,9 +76,9 @@ def parse_dmap_header(tag_header, data):
 def parse_dmap_entries(tag_header, header, data):
     if tag_header.version == 1:
         entries = []
+        DmapEntry = codec.make_nt(DmapEntryFmt)
         for i, scale in enumerate(header.scales):
             if scale:
-                DmapEntry = codec.make_nt(DmapEntryFmt)
                 entry = DmapEntry(
                     dtex_id=header.dtex_ids[i],
                     pixels_per_cell=scale-1
@@ -110,7 +110,7 @@ def parse_dmap_tag(data):
     for entry in entries:
         if entry:
             print(
-                f'\x1b[48;2;{entry.r};{entry.g};{entry.b}m \x1b[0m '
+                f'{utils.ansi_rgb(" ", entry.r, entry.g, entry.b)} '
                 f'{codec.decode_string(entry.dtex_id)} '
                 f'pixels_per_cell={entry.pixels_per_cell} '
                 f'desc={entry.name}'

@@ -1,21 +1,29 @@
 #!/usr/bin/env python3
 import enum
+import hashlib
 import os
 import struct
 
 import codec
 import myth_headers
 import loadtags
+import utils
 
 DEBUG_COLL = (os.environ.get('DEBUG_COLL') == '1')
+DEBUG_RLE = (os.environ.get('DEBUG_RLE') == '1')
+DEBUG_CHECKSUM = (os.environ.get('DEBUG_CHECKSUM') == '1')
 
-FIXED_SF = 1 << 16
+PIXELS_TO_WORLD_MULTIPLIER_TFL=7
+PIXELS_TO_WORLD_MULTIPLIER_SB=10
 
+MAX_CORE_PERMS = 8
+MAX_CORE_HUES = 5
+CORE_COLORS = MAX_CORE_PERMS*MAX_CORE_HUES
 CollectionRefFmt = ('CollectionRef', [
     ('4s', 'collection_tag'),
     ('H', 'number_of_permutations'),
-    ('H', 'tint_fraction'),
-    ('320s', 'colors', lambda colors: [codec.list_codec(8, codec.ColorFmt)(colors) for i in range(5)]),
+    ('H', 'tint_fraction', codec.ShortFixed),
+    ('320s', 'colors', codec.list_codec(CORE_COLORS, codec.ColorFmt)),
     ('8s', 'tint', codec.Color),
     ('36x', None),
     ('2x', None),
@@ -60,6 +68,10 @@ D256RefFmt = ('D256Ref', [
     ('20x', None),
 ])
 
+class HueChangeFlag(enum.Flag, boundary=enum.CONFORM):
+    PRIMARY = enum.auto()
+    SECONDARY = enum.auto()
+
 HueChangeFmt = ('HueChange', [
     ('64s', 'name', codec.String),
     ('H', 'hue0', codec.Angle),
@@ -67,7 +79,7 @@ HueChangeFmt = ('HueChange', [
     ('32s', 'colors_effected', codec.list_pack('HueChangeColors', 32, '>B')),
     ('H', 'minimum_saturation', codec.Fixed),
     ('H', 'median_hue', codec.Angle),
-    ('H', 'flags'),
+    ('H', 'flags', HueChangeFlag),
     ('6x', None),
     ('16x', None),
 ])
@@ -138,8 +150,8 @@ class ExtendedEncoding(enum.Enum):
     EXT_RGB_888_24 = enum.auto()
 
 class BitmapFlags(enum.Flag):
-    POWER_OF_TWO = enum.auto()
-    BITMAP_COLOR_KEY_TRANSPARENCY = enum.auto()
+    POWER_OF_TWO = enum.auto() # runtime
+    BITMAP_COLOR_KEY_TRANSPARENCY = enum.auto() # runtime
     TRANSPARENCY_ENCODED_1BIT = enum.auto()
     LIGHT_MASK_ENCODED_4BIT = enum.auto()
     TRANSPARENCY_ENCODED_4BIT = enum.auto()
@@ -147,10 +159,10 @@ class BitmapFlags(enum.Flag):
     WORD_ALIGNED_ENCODING = enum.auto()
     GRAYSCALE_BITMAP = enum.auto()
     PIXEL_FREE = enum.auto()
-    POSTPROCESSED_BITMAP = enum.auto()
+    POSTPROCESSED_BITMAP = enum.auto() # runtime
     PROTECTED_BITMAP = enum.auto()
     BITMAP_IS_OVERLAY = enum.auto()
-    BITMAP_CHANGED = enum.auto()
+    BITMAP_CHANGED = enum.auto() # runtime
     BITMAP_IN_COLLECTION = enum.auto()
     BITMAP_EXTENDED_ENCODING = enum.auto()
 
@@ -168,6 +180,82 @@ BitmapMetaFmt = ('BitmapMeta', [
     ('34x', None),
 ])
 
+def print_core_info(core, core_id, hues):
+    for i, (f, val) in enumerate(core._asdict().items()):
+        if f != 'colors':
+            print(f'{f:<42} {utils.val_repr(val, core)}')
+    for p in range(core.number_of_permutations):
+        if len(hues):
+            print(f'- Permutation #{p:>02}')
+            for j, hue_change in enumerate(hues):
+                hue_label = f'Hue {j}: {hue_change.name}'
+                h0 = utils.hue_to_rgb(hue_change.hue0)
+                hm = utils.hue_to_rgb(hue_change.median_hue)
+                h1 = utils.hue_to_rgb(hue_change.hue1)
+                core_idx = p * MAX_CORE_PERMS + j
+                print(
+                    f'{hue_label:<42} {core_idx} {utils.val_repr(core.colors[core_idx])} '
+                    f'minimum_saturation={hue_change.minimum_saturation} '
+                    f'affects range: '
+                    f'{utils.ansi_rgb(" ", h0[0], h0[1], h0[2])}'
+                    f'{utils.ansi_rgb(" ", hm[0], hm[1], hm[2])}'
+                    f'{utils.ansi_rgb(" ", h1[0], h1[1], h1[2])} '
+                    f'{hue_change.hue0}/{hue_change.median_hue}/{hue_change.hue1} '
+                    f'{hue_change.hue0.value}/{hue_change.median_hue.value}/{hue_change.hue1.value} '
+                    f'{hue_change.flags}'
+                )
+
+def tfl2sb_collection_ref(tfl_header, tag_content, tag_map, coll_map):
+    core = myth_headers.parse_tag_content(CollectionRefFmt, tag_content)
+    coll_tag = utils.maybe_map(core.collection_tag, coll_map)
+
+    # Write the potentially mapped collection tag into user data
+    coll_tag_long = struct.unpack('>L', coll_tag)[0]
+    sb_header = myth_headers.tfl2sb(
+        tfl_header._replace(user_data=coll_tag_long),
+        tag_content
+    )
+
+    # 2. Convert the tint
+    (sb_tint, sb_tint_fraction) = utils.tfl2sb_tint(
+        (core.tint.r.value, core.tint.g.value, core.tint.b.value),
+        core.tint_fraction.value
+    )
+
+    # if utils.maybe_map(core.collection_tag, coll_map) != core.collection_tag:
+    #     print('SWAPMAP CORE', core.collection_tag, utils.maybe_map(core.collection_tag, coll_map))
+
+    # 2b. Minor hue change adjustment with no visible difference
+    # fixes detail collection mismatch for the ghol :/
+    # Hue changes swapped on the collection
+    # Check against unmapped collection tag here
+    if core.collection_tag == b'ghol':
+        for p in range(core.number_of_permutations):
+            idx0 = p * MAX_CORE_PERMS + 0
+            idx1 = p * MAX_CORE_PERMS + 1
+            col0 = core.colors[idx0]
+            col1 = core.colors[idx1]
+            core.colors[idx0] = col1
+            core.colors[idx1] = col0
+
+    new_core = core._replace_raw(
+        # Map to existing port tag id, for detail matching
+        collection_tag=coll_tag,
+
+        # Remapped for ghol
+        colors=codec.list_codec(CORE_COLORS, codec.ColorFmt)(core.colors.value),
+
+        tint_fraction=codec.ShortFixed(sb_tint_fraction),
+        tint=codec.input_codec(codec.ColorFmt)(
+            r=sb_tint[0],
+            g=sb_tint[1],
+            b=sb_tint[2],
+            flags=core.tint.flags.value
+        )
+    )
+    sb_full_content = new_core.value
+    return (sb_header, sb_full_content)
+
 def parse_collection_ref(data):
     return myth_headers.parse_tag(CollectionRefFmt, data)
 
@@ -175,7 +263,7 @@ def word_align(value):
     return value + (value & 1)
 
 def parse_color_table(data, coll_header):
-    color_table_start = coll_header.data_offset + coll_header.color_tables_offset
+    color_table_start = get_offset(coll_header, coll_header.color_tables_offset)
     color_table_end = color_table_start + coll_header.color_tables_size
     color_table_data = data[color_table_start:color_table_end]
     color_table_head_end = 32
@@ -191,7 +279,7 @@ def parse_color_table(data, coll_header):
     )):
         color_table.append((r, g, b, cc_flags))
         if DEBUG_COLL:
-            print(f'\x1b[48;2;{r};{g};{b}m  \x1b[0m', end='')
+            print(utils.ansi_rgb(" ", r, g, b), end='')
             if (cc == (ct_count - 1) or (cc % 25) == 24):
                 print()
     return color_table
@@ -223,7 +311,7 @@ BitmapInstanceFmt = ('BitmapInstance', [
 ])
 
 def parse_bitmap_instance(data, coll_header):
-    bitmap_instance_start = coll_header.data_offset + coll_header.bitmap_instances_offset
+    bitmap_instance_start = get_offset(coll_header, coll_header.bitmap_instances_offset)
     return codec.list_codec(
         coll_header.bitmap_instance_count,
         BitmapInstanceFmt
@@ -259,6 +347,7 @@ SequenceDataFmt = ('SequenceData', [
     ('2x', None), # runtime: world_height1
     ('6x', None),
 ])
+SequenceData = codec.codec(SequenceDataFmt)
 
 SequenceRefFmt = ('SequenceRef', [
     ('64s', 'name', codec.String),
@@ -274,6 +363,7 @@ SequenceFrameFmt = ('SequenceFrame', [
     ('h', 'key_point_z'),
     ('38x', None),
 ])
+SequenceFrame = codec.codec(SequenceFrameFmt)
 
 def sequence(tags, data_map, collection_tag, sequence_index):
     (_, coll_header, coll_data) = loadtags.get_tag_info(
@@ -281,28 +371,30 @@ def sequence(tags, data_map, collection_tag, sequence_index):
     )
     if not coll_header:
         return
-    coll_head = parse_collection_header(coll_data, coll_header)
+    coll_head = parse_collection_header(coll_data)
     seqs = parse_sequences(coll_data, coll_head)
+    if sequence_index > len(seqs) - 1:
+        return
     return seqs[sequence_index]
 
 def parse_sequences(data, coll_header):
     sequences = []
     if coll_header.sequence_reference_count:
-        sequence_reference_start = coll_header.data_offset + coll_header.sequence_references_offset
+        sequence_reference_start = get_offset(coll_header, coll_header.sequence_references_offset)
         for i, seq_ref in enumerate(codec.list_codec(
             coll_header.sequence_reference_count,
             SequenceRefFmt
         )(data, offset=sequence_reference_start)):
-            seq_start = coll_header.data_offset + seq_ref.offset
+            seq_start = get_offset(coll_header, seq_ref.offset)
             seq_end = seq_start + SEQ_DATA_SIZE
-            seq_data = codec.codec(SequenceDataFmt)(data, offset=seq_start)
+            seq_data = SequenceData(data, offset=seq_start)
 
             view_length = seq_data.number_of_views * 2
             frames = []
 
             frame_start = seq_end
             for frame_i in range(seq_data.frames_per_view):
-                frame = codec.codec(SequenceFrameFmt)(data, offset=frame_start)
+                frame = SequenceFrame(data, offset=frame_start)
                 view_start = frame_start + frame._item_def_size
                 views = codec.list_pack('SequenceView', seq_data.number_of_views, '>h', offset=view_start)(data)
 
@@ -335,19 +427,41 @@ BitmapReferenceFmt = ('BitmapReference', [
     ('16x', None),
 ])
 
-def parse_bitmaps(data, coll_header, color_table):
-    bitmaps = []
-    bitmap_reference_start = coll_header.data_offset + coll_header.bitmap_references_offset
-    for i, bitref in enumerate(codec.iter_decode(
+def get_bitmap_references(coll_header, data):
+    bitmap_reference_start = get_offset(coll_header, coll_header.bitmap_references_offset)
+    return codec.iter_decode(
         bitmap_reference_start, coll_header.bitmap_reference_count,
         BitmapReferenceFmt, data
-    )):
-        bitmap_head_start = coll_header.data_offset + bitref.offset
-        (bitdata, bitmap_data) = parse_bitmap_data(
+    )
+
+def zero_bitmap_padding(tag_id, data_array, coll_header, skip_rle):
+    color_table = parse_color_table(data_array, coll_header)
+    for i, bitref in enumerate(get_bitmap_references(coll_header, data_array)):
+        if i in skip_rle:
+            if DEBUG_RLE:
+                print('SKIP_RLE', tag_id, i)
+            continue
+        bitmap_head_start = get_offset(coll_header, bitref.offset)
+        (bitdata, bitmap_data, start, end) = parse_bitmap_data(
+            bitref.size, bitmap_head_start, data_array
+        )
+        decode_bitmap(
+            i, coll_header, bitdata, bitref, bitmap_data,
+            color_table, zero_padding=True
+        )
+        data_array[start:end] = bitmap_data
+        print('.', end='', flush=True)
+    print()
+
+def parse_bitmaps(data, coll_header, color_table):
+    bitmaps = []
+    for i, bitref in enumerate(get_bitmap_references(coll_header, data)):
+        bitmap_head_start = get_offset(coll_header, bitref.offset)
+        (bitdata, bitmap_data, _, _) = parse_bitmap_data(
             bitref.size, bitmap_head_start, data
         )
 
-        rows = decode_bitmap(i, coll_header, bitdata, bitmap_data, color_table)
+        rows = decode_bitmap(i, coll_header, bitdata, bitref, bitmap_data, color_table)
 
         if DEBUG_COLL:
             print(
@@ -373,6 +487,28 @@ logical_bit_depth: {bitdata.logical_bit_depth}
             bitmaps.append((bitref.name, bitdata.width, bitdata.height, rows))
     return bitmaps
 
+def trim_landscape_tiles(tag_data, width, height):
+    coll_header = parse_collection_header(tag_data)
+    if UserDataFlags.IS_COLOR_MAP in coll_header.user_data:
+        bitmap_count = coll_header.bitmap_reference_count
+        expected_count = int(width * height * 2)
+        if bitmap_count > expected_count:
+            print(f"- trimming extra bitmaps from landscape tag: {bitmap_count} -> {expected_count}")
+            # Just trim the bitmap reference count, leave the data as-is
+            new_coll_header = coll_header._replace_raw(
+                bitmap_reference_count=expected_count
+            )
+            return (
+                tag_data[:myth_headers.TAG_HEADER_SIZE] +
+                new_coll_header.value +
+                tag_data[get_offset(coll_header, 0):]
+            )
+        elif bitmap_count != expected_count:
+            print(f"WARNING: Too few bitmaps for landscape: {bitmap_count} -> {expected_count}")
+    else:
+        print("WARNING: Landscape tag isn't a color map")
+    return tag_data
+
 class ShadowMapFlags(enum.Flag, boundary=enum.CONFORM):
     IS_LIGHT_MAP = enum.auto() # changes application function
     MIRROR_HORIZONTAL = enum.auto()
@@ -380,15 +516,15 @@ class ShadowMapFlags(enum.Flag, boundary=enum.CONFORM):
 
 ShadowMapFmt = ('ShadowMap', [
     ('L', 'flags', ShadowMapFlags),
-    ('l', 'reg_point_x', FIXED_SF * 5),
-    ('l', 'reg_point_y', FIXED_SF * 5),
+    ('l', 'reg_point_x', codec.FIXED_SF * 5),
+    ('l', 'reg_point_y', codec.FIXED_SF * 5),
     ('h', 'bitmap_index'),
     ('2x', None),
     ('16x', None),
 ])
 
 def parse_shadow_maps(data, coll_header):
-    shadow_map_start = coll_header.data_offset + coll_header.shadow_maps_offset
+    shadow_map_start = get_offset(coll_header, coll_header.shadow_maps_offset)
     return codec.list_codec(
         coll_header.shadow_map_count,
         ShadowMapFmt
@@ -404,12 +540,11 @@ def render_terminal(rows):
                     char = ' '
                 else:
                     char = '.'
-                print(f'\x1b[48;2;{r};{g};{b}m{char}\x1b[0m', end='')
+                print(utils.ansi_rgb(char, r, g, b), end='')
         print()
 
 def parse_sequence_bitmaps(data):
-    header = myth_headers.parse_header(data)
-    coll_header = parse_collection_header(data, header)
+    coll_header = parse_collection_header(data)
     color_table = parse_color_table(data, coll_header)
     bitmap_instances = parse_bitmap_instance(data, coll_header)
     sequences = parse_sequences(data, coll_header)
@@ -431,12 +566,11 @@ def sequences_to_bitmaps(bitmaps, bitmap_instances, sequences):
         })
     return bms
 
-def parse_collection_header(data, header):
-    coll_header = myth_headers.parse_tag(Header256Fmt, data)
-    # TODO move this logic to accessors to avoid re-encode issues
-    return coll_header._replace(
-        data_offset=header.tag_data_offset + coll_header.data_offset
-    )
+def parse_collection_header(data):
+    return myth_headers.parse_tag(Header256Fmt, data)
+
+def get_offset(coll_header, offset):
+    return myth_headers.TAG_HEADER_SIZE + coll_header.data_offset + offset
 
 def parse_bitmap_data(total_size, start, data):
     meta_end = start + BITMAP_META_SIZE
@@ -449,31 +583,50 @@ def parse_bitmap_data(total_size, start, data):
     bitmap_meta = bitmap_meta._replace(encoding=ExtendedEncoding(encoding))
 
     if BitmapFlags.NO_ROW_ADDRESS_TABLE in bitmap_meta.flags:
-        bitmap_data = data[meta_end:bitmap_data_end]
+        bitmap_data_start = meta_end
     else:
         address_table_size = 4 * (bitmap_meta.height - 1)
         address_table_end = meta_end + address_table_size
-        bitmap_data = data[address_table_end:bitmap_data_end]
+        bitmap_data_start = address_table_end 
 
-    return (bitmap_meta, bitmap_data)
+    bitmap_data = bytearray(memoryview(data)[bitmap_data_start:bitmap_data_end])
+    return (bitmap_meta, bitmap_data, bitmap_data_start, bitmap_data_end)
 
-def decode_bitmap(idx, coll_header, bitdata, bitmap_data, color_table=None):
-    cmap = UserDataFlags.IS_COLOR_MAP in coll_header.user_data
+
+def decode_bitmap(idx, coll_header, bitdata, bitref, bitmap_data, color_table=None, zero_padding=False):
+    checksum = (
+        hashlib.md5(bitmap_data).hexdigest()[:8],
+        hex(utils.crc_32(bitmap_data)),
+        bitref.name,
+    )
+    cmap = UserDataFlags.IS_COLOR_MAP in coll_header.user_data if coll_header else False
     force_gray = cmap and idx & 1
     force_raw = cmap and not idx & 1
     if bitdata.encoding == ExtendedEncoding.EXT_R8G8B8A5H:
+        if DEBUG_CHECKSUM:
+            print(idx, 'R8G8B8', checksum)
         return decode_bitmap_64(bitmap_data, bitdata.width, bitdata.height)
     elif bitdata.encoding == ExtendedEncoding.EXT_ARGB_8888_32:
+        if DEBUG_CHECKSUM:
+            print(idx, '8888', checksum)
         return decode_bitmap_32(bitmap_data, bitdata.width, bitdata.height)
     if BitmapFlags.TRANSPARENCY_ENCODED_1BIT in bitdata.flags:
+        if DEBUG_CHECKSUM:
+            print(idx, 'RLE', checksum)
         return decode_compressed_bitmap(
-            color_table, bitmap_data, bitdata.width, bitdata.height, bitdata.flags
+            color_table, bitmap_data, bitdata.width, bitdata.height, bitdata.flags,  zero_padding
         )
     elif BitmapFlags.TRANSPARENCY_ENCODED_4BIT in bitdata.flags:
+        if DEBUG_CHECKSUM:
+            print(idx, '4BIT', checksum)
         return decode_4bit_transparent_raw_bitmap(coll_header, color_table, bitmap_data, bitdata.width, bitdata.height, bitdata.flags)
     elif force_gray or not force_raw and BitmapFlags.GRAYSCALE_BITMAP in bitdata.flags:
+        if DEBUG_CHECKSUM:
+            print(idx, 'GRAY', checksum)
         return decode_grayscale_bitmap(coll_header, color_table, bitmap_data, bitdata.width, bitdata.height, bitdata.flags)
     else:
+        if DEBUG_CHECKSUM:
+            print(idx, 'RAW', checksum)
         return decode_raw_bitmap(coll_header, color_table, bitmap_data, bitdata.width, bitdata.height, bitdata.flags)
 
 def decode_4bit_transparent_raw_bitmap(coll_header, color_table, bitmap_data, width, height, flags):
@@ -553,7 +706,7 @@ def decode_raw_bitmap(coll_header, color_table, bitmap_data, width, height, flag
 
 # e.g. a row of pixels:
 # [t c c c t c t t c c] where t = transparent and c = color
-# there would be three color spans of 3/1/1 pixels with the following start and ends:
+# there would be three color spans of 3/1/2 pixels with the following start and ends:
 # span 1: start: 1 end: 4
 # span 2: start: 5 end: 6
 # span 3: start: 8 end: 10
@@ -563,12 +716,20 @@ def decode_raw_bitmap(coll_header, color_table, bitmap_data, width, height, flag
 def decode_alpha(alpha):
     return (15 - (alpha & 15)) * 17
 
-def decode_compressed_bitmap(color_table, bitmap_data, width, height, flags):
+def decode_compressed_bitmap(color_table, bitmap_data, width, height, flags,  zero_padding):
+    if DEBUG_RLE:
+        print(bitmap_data.hex())
     start = 0
     rows = []
+    trans_4bit = BitmapFlags.TRANSPARENCY_ENCODED_4BIT in flags
+    is_overlay = BitmapFlags.BITMAP_IS_OVERLAY in flags
+    word_aligned = BitmapFlags.WORD_ALIGNED_ENCODING in flags
     for row_i in range(height):
         span_start = start + 4
         (num_spans, num_pixels) = struct.unpack_from('>H H', bitmap_data, offset=start)
+        span_end = span_start + (num_spans * 4)
+        if DEBUG_RLE:
+            print(num_spans, num_pixels, bitmap_data[start:span_start].hex())
         if num_spans > width or num_pixels > width:
             print(row_i, num_spans, num_pixels, width)
             return
@@ -578,6 +739,8 @@ def decode_compressed_bitmap(color_table, bitmap_data, width, height, flags):
             '>H H', bitmap_data
         ):
             spans.append(span)
+        if DEBUG_RLE:
+            print(spans, bitmap_data[span_start:span_end].hex())
 
         pixel_start = span_start + (num_spans * 4)
         pixel_end = pixel_start
@@ -594,20 +757,24 @@ def decode_compressed_bitmap(color_table, bitmap_data, width, height, flags):
             total_opaque += span_size
 
             for p_i in range(span_size):
-                if BitmapFlags.TRANSPARENCY_ENCODED_4BIT in flags:
+                if trans_4bit:
                     # In 4bit transparency, pixel data is stored as a two byte sequence:
                     # alpha, index
                     pixel_end = pixel_start + 2
                     (alpha, ct_idx) = struct.unpack('>B B', bitmap_data[pixel_start:pixel_end])
+                    if DEBUG_RLE:
+                        print('4BIT', p_i, alpha, ct_idx, bitmap_data[pixel_start:pixel_end].hex())
 
                     (r, g, b, _) = color_table[ct_idx]
                     row.append((r, g, b, decode_alpha(alpha)))
                 else:
                     pixel_end = pixel_start + 1
                     (ct_idx,) = struct.unpack('>B', bitmap_data[pixel_start:pixel_end])
+                    if DEBUG_RLE:
+                        print('1BIT', p_i, ct_idx, bitmap_data[pixel_start:pixel_end].hex())
                     (r, g, b, _) = color_table[ct_idx]
 
-                    if BitmapFlags.BITMAP_IS_OVERLAY in flags:
+                    if is_overlay:
                         alpha = max([r, g, b])
                     else:
                         alpha = 255 if ct_idx else 0
@@ -622,10 +789,23 @@ def decode_compressed_bitmap(color_table, bitmap_data, width, height, flags):
 
         rows.append(row)
 
-        if BitmapFlags.WORD_ALIGNED_ENCODING in flags:
-            pixel_end = word_align(pixel_end)
+        if word_aligned:
+            aligned = word_align(pixel_end)
+            if aligned != pixel_end:
+                if DEBUG_RLE:
+                    padding = bitmap_data[pixel_end:aligned]
+                    print('pad', padding.hex(), padding == b'\x00')
+                if zero_padding:
+                    if DEBUG_RLE:
+                        print('zero')
+                    bitmap_data[pixel_end:aligned] = b'\x00'
+            pixel_end = aligned
         start = pixel_end
 
+    if DEBUG_CHECKSUM and start != len(bitmap_data):
+        print('trailing data')
+    if DEBUG_RLE:
+        print(rows)
     return rows
 
 A5H3PIXEL_A_MASK = 0x1f
@@ -739,14 +919,21 @@ def parse_d256_bitmaps(data, head):
         if DEBUG_COLL:
             print(f'{ref.name:<64} {ref.width:>3}x{ref.height:<3} orig={ref.original_width:>2}x{ref.original_height:<2} {ref.flags}')
         bitmap_meta_start = head_end + ref.offset
-        (bitmap_meta, bitmap_data) = parse_bitmap_data(ref.size, bitmap_meta_start, data)
-        rows = decode_bitmap(i, None, bitmap_meta, bitmap_data)
+        (bitmap_meta, bitmap_data, _, _) = parse_bitmap_data(ref.size, bitmap_meta_start, data)
+        rows = decode_bitmap(i, None, bitmap_meta, ref, bitmap_data)
         if DEBUG_COLL:
             print(bitmap_meta, 'datalen:', len(bitmap_data))
             render_terminal(rows)
 
         ret.append((ref.name, bitmap_meta.width, bitmap_meta.height, rows))
     return ret
+
+def parse_hues(data, coll_header):
+    total_hue_start = get_offset(coll_header, coll_header.hue_changes_offset)
+    total_hue_end = total_hue_start + coll_header.hue_changes_size
+    total_hue_data = data[total_hue_start:total_hue_end]
+
+    return codec.list_codec(coll_header.hue_change_count, HueChangeFmt)(total_hue_data)
 
 def parse_d256_hues(data, head):
     head_end = myth_headers.TAG_HEADER_SIZE + D256HeadSize
@@ -769,3 +956,67 @@ def parse_d256_hues(data, head):
             )
             print(hue_change.colors_effected)
     return hues
+
+def tfl2sb_collection(tfl_header, tag_content, tag_map, coll_map, skip_rle):
+    # 0. Map to existing port tag id, for detail matching
+    mapped_tag_id = tfl_header._replace_raw(
+        tag_id=codec.String(utils.maybe_map(tfl_header.tag_id.value, coll_map))
+    )
+
+    if tfl_header.tag_id != mapped_tag_id.tag_id:
+        # print('SWAPMAP .256', tfl_header.tag_id, mapped_tag_id.tag_id)
+        if mapped_tag_id.tag_id in tag_map['.256']:
+            print('!SWAPMAP clobbered', tfl_header.tag_id, mapped_tag_id.tag_id)
+
+    # 1. Parse TFL content
+    sb_header = myth_headers.tfl2sb(mapped_tag_id, tag_content)
+    sb_data = bytearray(sb_header.value) + tag_content
+    coll_header = parse_collection_header(sb_data)
+
+    zero_bitmap_padding(tfl_header.tag_id, sb_data, coll_header, skip_rle.get(tfl_header.tag_id.value, []))
+
+    # 2a. Scale pixels_to_world. TFL applied a multiplier of 7, M2 applies 10
+    if coll_header.sequence_reference_count:
+        # Rewrite sequence references, no size or offset changes needed
+        sequence_reference_start = get_offset(coll_header, coll_header.sequence_references_offset)
+        sequence_reference_end = sequence_reference_start + coll_header.sequence_references_size
+        for i, seq_ref in enumerate(codec.list_codec(
+            coll_header.sequence_reference_count,
+            SequenceRefFmt
+        )(sb_data, offset=sequence_reference_start)):
+            seq_start = get_offset(coll_header, seq_ref.offset)
+            seq_end = seq_start + SEQ_DATA_SIZE
+            seq_data = SequenceData(sb_data, offset=seq_start)
+
+            pixels_to_world = codec.Fixed(int(
+                (seq_data.pixels_to_world.value * PIXELS_TO_WORLD_MULTIPLIER_TFL)
+                / PIXELS_TO_WORLD_MULTIPLIER_SB
+            ))
+            new_seq_data = seq_data._replace_raw(pixels_to_world=pixels_to_world)
+
+            # Override the data directly
+            sb_data[seq_start:seq_end] = new_seq_data.value
+
+    # 2b. Minor hue change adjustment with no visible difference
+    # fixes detail collection mismatch for the ghol :/
+    # All CORE tags that reference this also need their hue changes swapped
+    if tfl_header.tag_id == 'ghol':
+        huedata = bytearray()
+        hues = parse_hues(sb_data, coll_header)
+        # They're in the wrong order, and the values are off by a rounding error
+        # hues
+        huedata += hues[1].value
+        bad_hue = hues[0]._replace(
+            hue0=9127,
+            hue1=12778,
+            median_hue=10952
+        )
+        huedata += bad_hue.value
+
+        total_hue_start = get_offset(coll_header, coll_header.hue_changes_offset)
+        total_hue_end = total_hue_start + coll_header.hue_changes_size
+        sb_data[total_hue_start:total_hue_end] = huedata
+
+
+    # 3. Make new SB headers
+    return (sb_header, myth_headers.content(bytes(sb_data)))

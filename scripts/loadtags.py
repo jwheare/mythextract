@@ -11,6 +11,7 @@ import utils
 
 DEBUG = (os.environ.get('DEBUG') == '1')
 IS_VTFL = (os.environ.get('VTFL') == '1')
+IS_VTFL2 = (os.environ.get('VTFL') == '2')
 FORCE_VTFL = (os.environ.get('FORCE_VTFL') == '1')
 UNITY = os.environ.get('UNITY')
 
@@ -58,7 +59,7 @@ Unity185Plugins = [
 def unity(plugin):
     if UNITY:
         return UNITY
-    elif plugin in Unity185Plugins:
+    elif plugin in Unity185Plugins or IS_VTFL2:
         return UNITY_1_8_5
     else:
         return UNITY_1_5
@@ -85,11 +86,27 @@ def main(game_directory, plugin_names):
     except (struct.error, UnicodeDecodeError) as e:
         raise ValueError(f"Error processing binary data: {e}")
 
-def unique_tag_id(tags, tag_type, tag_id):
+def increment_tag_id (value, start):
+    # Limit to printable ascii
+    LO, HI = 33, 126
+    buf = bytearray(value)
+    for i in range(len(buf) - 1, -1, -1):
+        buf[i] = LO if buf[i] == HI else buf[i] + 1
+        if buf[i] != start[i]:
+            return bytes(buf)
+    # every digit is back at its start: all values tried
+    return None
+
+def unique_tag_id(tags, tag_type, start_tag_id):
     if tag_type not in tags:
-        return tag_id
+        return start_tag_id
+
+    tag_id = start_tag_id
     while tag_id.decode('ascii') in tags[tag_type]:
-        tag_id = myth_headers.increment_tag_id(tag_id)
+        last_tag_id = tag_id
+        tag_id = increment_tag_id(tag_id, start_tag_id)
+        if tag_id is None:
+            raise RuntimeError(f"can't make unique id {start_tag_id} -> {last_tag_id}")
     return tag_id
 
 def lookup_tag_header(tags, tag_type, tag_id):
@@ -213,7 +230,7 @@ def debug_include(mono_header, include, order):
             f'flags={mono_header.flags} '
             f'v={mono_header.version:<5} '
             f'order={"|".join(str(o) for o in order):<6} '
-            f'ck=0x{mono_header.checksum.hex():<10} '
+            f'ck={hex(mono_header.checksum):<10} '
             f'{included}[{mono_header.game_version}] '
             f'{mono_header.type.name:<10} '
             f'entry={mono_header.entry_tag_count:<3} '
@@ -269,7 +286,12 @@ def read_file_headers(path_dir, plugin_names):
             try:
                 mono_header = myth_headers.parse_mono_header(dirfile.name, header_data)
                 if mono_header.game_version == 1:
-                    priority = -1
+                    if dirfile.name in [
+                        'artsound.gor', 'tags.gor', 'cutscene.gor'
+                    ]:
+                        priority = -3
+                    else:
+                        priority = 0
                 else:
                     priority = archive_priority(mono_header)
                 if (
@@ -299,7 +321,7 @@ def read_file_headers(path_dir, plugin_names):
 
                     # 3. vTFL Unity
                     # TODO handle mesh tag enforced vtfl
-                    if FORCE_VTFL or (IS_VTFL and plugin_flag and PluginFlag.VTFL in plugin_flag):
+                    if FORCE_VTFL or ((IS_VTFL or IS_VTFL2) and plugin_flag and PluginFlag.VTFL in plugin_flag):
                         sub_order = append_dep_plugin(plugins, path_dir, unity(dirfile.name), sub_order)
 
                     # 4. Manual tagsets (other named plugins in order)

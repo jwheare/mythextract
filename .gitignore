@@ -1,4 +1,8 @@
 scripts/__pycache__/
 etc/
 tags/
+input/
 output/
+m2
+tfl
+*.sublime-workspace

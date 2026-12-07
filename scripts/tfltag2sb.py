@@ -25,7 +25,9 @@ def convert_tag(tag_data):
     output_dir = '../output/tfltag2sb/local'
     output_path = pathlib.Path(sys.path[0], output_dir).resolve()
 
-    sb_tag_data = myth_headers.tfl2sb(tag_header, tag_data[myth_headers.TAG_HEADER_SIZE:])
+    tag_content = tag_data[myth_headers.TAG_HEADER_SIZE:]
+    sb_header = myth_headers.tfl2sb(tag_header, tag_content)
+    sb_tag_data = sb_header.value + tag_content
 
     file_path = (output_path / f'{utils.local_folder(tag_header)}/{tag_header.name}')
     pathlib.Path(file_path.parent).mkdir(parents=True, exist_ok=True)

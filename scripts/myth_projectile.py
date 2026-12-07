@@ -2,13 +2,60 @@
 import enum
 import os
 
+import loadtags
 import codec
 import myth_headers
+import myth_object
+import utils
 
 DEBUG_PROJ = (os.environ.get('DEBUG_PROJ') == '1')
 
+class LPGRTransferMode(enum.Enum):
+    NORMAL = 0
+    FADE_IN_OVER_TIME = enum.auto()
+    FADE_IN_OVER_ANIMATION = enum.auto()
+    FADE_OUT_OVER_TIME = enum.auto()
+    FADE_OUT_OVER_ANIMATION = enum.auto()
+
+class LPGRFlags(enum.Flag):
+    PROJECTILES_NEVER_GET_RECREATED = enum.auto()
+    PROJECTILES_AFFECTED_BY_WIND = enum.auto()
+    PROJECTILES_DELETED_WHEN_IT_HITS_THE_GROUND = enum.auto()
+    PROJECTILES_DELETED_AFTER_TIME_EXPIRES = enum.auto()
+    PROJECTILES_DELETED_AFTER_ANIMATION_COMPLETES = enum.auto()
+    PROJECTILES_DOES_NOT_ANIMATE = enum.auto()
+    HAS_STARTUP_TRANSITION = enum.auto()
+    HAS_FINITE_DURATION = enum.auto()
+    HAS_ENDING_TRANSITION = enum.auto()
+    STARTUP_TRANSITION_AFFECTS_TRANSPARENCY = enum.auto()
+    STARTUP_TRANSITION_AFFECTS_TARGET_NUMBER = enum.auto()
+    ALWAYS_UPDATE_PHYSICS = enum.auto()
+    PARTICLES_STAY_RELATIVE_TO_THE_CENTER = enum.auto()
+    ENDING_TRANSITION_AFFECTS_TRANSPARENCY = enum.auto()
+    ENDING_TRANSITION_AFFECTS_TARGET_NUMBER = enum.auto()
+    ENDING_TRANSITION_STOP_CREATING_PARTICLES = enum.auto()
+    DELETE_AFTER_PARTICLES_ARE_GONE = enum.auto()
+    STARTUP_TRANSITION_AFFECTS_HORIZONTAL_SCALE = enum.auto()
+    STARTUP_TRANSITION_AFFECTS_VERTICAL_SCALE = enum.auto()
+    ENDING_TRANSITION_AFFECTS_HORIZONTAL_SCALE = enum.auto()
+    ENDING_TRANSITION_AFFECTS_VERTICAL_SCALE = enum.auto()
+    PROJECTILES_ARE_CREATED_SYMMETRICALLY = enum.auto()
+    PROJECTILES_DONT_RESPECT_HEIGHT_ABOVE_GROUND = enum.auto()
+    PROJECTILES_ALWAYS_START_AT_FIRST_ANIMATION_FRAME = enum.auto()
+    CASTS_REFLECTIONS = enum.auto()
+    IS_MEDIA_SURFACE_EFFECT = enum.auto()
+    UPDATE_PER_TICK = enum.auto()
+    USES_OWNER_COLOR_TABLE_INDEX = enum.auto()
+
+class LPGRVisibility(enum.Enum):
+    EVERYONE = 0
+    OWNER_ONLY = enum.auto()
+    OWNER_TEAM_ONLY = enum.auto()
+    OWNER_ALLIES_ONLY = enum.auto()
+    OWNER_ENEMIES_ONLY = enum.auto()
+
 LpgrFmt = ('Lpgr', [
-    ('L', 'flags'),
+    ('L', 'flags', LPGRFlags),
     ('4s', 'collection_reference_tag'),
     ('4s', 'physics_tag'),
     ('h', 'sequence_index_flight'),
@@ -21,16 +68,16 @@ LpgrFmt = ('Lpgr', [
     ('h', 'target_number_delta', codec.short_delta('target_number_lower_bound')),
     ('l', 'radius_lower_bound', codec.World),
     ('l', 'radius_delta', codec.world_delta('radius_lower_bound')),
-    ('i', 'expiration_time_lower_bound', codec.Time),
-    ('i', 'expiration_time_delta', codec.time_delta('expiration_time_lower_bound')),
-    ('h', 'transfer_mode'),
+    ('l', 'expiration_time_lower_bound', codec.Time),
+    ('l', 'expiration_time_delta', codec.time_delta('expiration_time_lower_bound')),
+    ('h', 'transfer_mode', LPGRTransferMode),
     ('h', 'height_offset', codec.World),
     ('h', 'startup_transition_time_lower_bound', codec.Time),
     ('h', 'startup_transition_time_delta', codec.time_delta('startup_transition_time_lower_bound')),
     ('h', 'ending_transition_time_lower_bound', codec.Time),
     ('h', 'ending_transition_time_delta', codec.time_delta('ending_transition_time_lower_bound')),
-    ('i', 'duration_lower_bound', codec.Time),
-    ('i', 'duration_delta', codec.time_delta('duration_lower_bound')),
+    ('l', 'duration_lower_bound', codec.Time),
+    ('l', 'duration_delta', codec.time_delta('duration_lower_bound')),
     ('h', 'starting_hscale0'),
     ('h', 'starting_hscale1'),
     ('h', 'starting_vscale0'),
@@ -39,8 +86,9 @@ LpgrFmt = ('Lpgr', [
     ('h', 'ending_hscale1'),
     ('h', 'ending_vscale0'),
     ('h', 'ending_vscale1'),
-    ('b', 'visibility_type'),
-    ('38x', None),
+    # M2 only
+    ('B', 'visibility_type', LPGRVisibility),
+    ('39x', None),
     ('8x', None),
 ])
 
@@ -57,9 +105,13 @@ PrgrHeadFmt = ('PrgrHead', [
     ('2x', None), # runtime: sound_index
 ])
 
+class PrgrProjFlags(enum.Flag):
+    IS_CENTRAL = enum.auto()
+    IS_ON_GROUND = enum.auto()
+
 PrgrProjFmt = ('PrgrProj', [
     ('4s', 'projectile_tag'),
-    ('L', 'flags'),
+    ('L', 'flags', PrgrProjFlags),
     ('h', 'count_lower_bound'),
     ('h', 'count_delta'),
     ('h', 'position_lower_bound'),
@@ -67,7 +119,7 @@ PrgrProjFmt = ('PrgrProj', [
     ('4x', None),
     ('h', 'appearing_faction'),
     ('2x', None),
-    ('4s', 'fail_projectile_tag'),
+    ('4s', 'fail_projectile_tag'), # sb only
     ('2x', None), # runtime: fail_projectile_type
     ('2x', None), # runtime: projectile_type
 ])
@@ -93,7 +145,7 @@ class DamageFlags(enum.Flag):
     PROPORTIONAL_TO_VELOCITY = enum.auto()
     AREA_OF_EFFECT = enum.auto()
     DOES_NOT_INTERRUPT_EVENTS = enum.auto()
-    DAMAGE_IS_LONG_RANGE = enum.auto()
+    DAMAGE_IS_LONG_RANGE = enum.auto() # set at runtime, if ProjFlags.MELEE_ATTACK is not set
     CAN_CAUSE_PARALYSIS = enum.auto()
     CAN_STUN = enum.auto()
     CANNOT_BE_BLOCKED = enum.auto()
@@ -119,8 +171,8 @@ ProjDmgFmt = ('ProjDmg', [
 
 class ProjFlags(enum.Flag):
     USES_OWNER_COLOR_TABLE_INDEX = enum.auto()
-    IS_GUIDED = enum.auto()
-    IS_BLOODY = enum.auto()
+    IS_GUIDED = enum.auto() # TFL: USES_OWNER_SOUND_PITCH
+    IS_BLOODY_DO_NOT_DRAW = enum.auto()
     DETONATES_WHEN_ANIMATION_LOOPS = enum.auto()
     DETONATES_WHEN_TRANSFER_LOOPS = enum.auto()
     DETONATES_AT_REST = enum.auto()
@@ -140,11 +192,11 @@ class ProjFlags(enum.Flag):
     CANNOT_BE_MIRRORED_VERTICALLY = enum.auto()
     FLOATS = enum.auto()
     IS_MEDIA_SURFACE_EFFECT = enum.auto()
-    DAMAGE_PROPORTIONAL_TO_MANA = enum.auto()
-    IS_ONLY_DESTROYED_BY_LIFESPAN = enum.auto()
+    DAMAGE_PROPORTIONAL_TO_MANA = enum.auto() # TFL: COULD_REMAIN_AFTER_DETONATION
+    IS_ONLY_DESTROYED_BY_LIFESPAN = enum.auto() # TFL: CANNOT_COLLIDE_WITH_MESH
     IS_LIGHTNING = enum.auto()
     CHOOSES_NEARBY_TARGET = enum.auto()
-    CONTINUALLY_DETONATES = enum.auto()
+    CONTINUALLY_DETONATES = enum.auto() # TFL: CAUSES_SECONDARY_DETONATIONS
     MAKES_OWNER_MONSTER_VISIBLE = enum.auto()
     CAN_SET_LANDSCAPE_ON_FIRE = enum.auto()
     CENTERED_ON_TARGET = enum.auto()
@@ -201,9 +253,63 @@ ProjFmt = ('Proj', [
     ('h', 'nearby_target_radius'),
     ('h', 'exclude_nearby_target_radius'),
     ('4s', 'promotion_unit_tag'),
-    ('4s', 'script_tag'),
-    ('71x', None),
+    ('75x', None),
     ('?', 'use_accel'),
+    ('32x', None),
+])
+
+ProjFmtTFL = ('ProjTFL', [
+    ('L', 'flags', ProjFlags),
+    ('4s', 'collection_tag'),
+    ('h', 'flight_sequence'),
+    ('h', 'debris_sequence'),
+    ('h', 'bounce_sequence'),
+    ('h', 'splash_or_rebound_effect_type'),
+    ('4s', 'detonation_projectile_group_tag'),
+    ('4s', 'contrail_projectile_tag'),
+    ('h', 'ticks_between_contrails'),
+    ('h', 'maximum_contrail_count'),
+    ('4s', 'object_tag'),
+    ('h', 'inertia_lower_bound', codec.ShortFixed),
+    ('h', 'inertia_delta', codec.short_fixed_delta('inertia_lower_bound')),
+    ('h', 'random_initial_velocity', codec.World),
+    ('h', 'volume'),
+    ('H', 'tracking_priority'),
+    ('H', 'promotion_on_detonation_fraction', codec.Fixed),
+    ('H', 'detonation_frequency', codec.ShortPercent),
+    ('H', 'media_detonation_frequency', codec.ShortPercent),
+    ('H', 'detonation_velocity', codec.World),
+    ('H', 'projectile_class'),
+    ('4s', 'lightning_tag'),
+    ('h', 'sound_pitch_lower_bound', codec.ShortPercent),
+    ('h', 'sound_pitch_delta', codec.short_percent_delta('sound_pitch_lower_bound')),
+    ('4s', 'flight_sound_tag'),
+    ('4s', 'rebound_sound_tag'),
+    ('4s', 'sound_tag_3'),
+    ('4s', 'sound_tag_4'),
+    ('h', 'object_scale_lower_bound', codec.ShortFixed),
+    ('h', 'object_scale_delta', codec.short_fixed_delta('object_scale_lower_bound')),
+    ('h', 'animation_rate_lower_bound', codec.ShortFixed),
+    ('h', 'animation_rate_delta', codec.short_fixed_delta('animation_rate_lower_bound')),
+    ('h', 'lifespan_lower_bound', codec.Time),
+    ('h', 'lifespan_delta', codec.time_delta('lifespan_lower_bound')),
+    ('H', 'initial_contrail_frequency', codec.ShortPercent),
+    ('H', 'final_contrail_frequency', codec.ShortPercent),
+    ('H', 'contrail_frequency_delta', codec.ShortPercent),
+    ('2x', None),
+    ('4s', 'promoted_projectile_tag'),
+    ('4s', 'promotion_projectile_group_tag'),
+    ('H', 'maximum_safe_acceleration', codec.World),
+    ('H', 'acceleration_detonation_fraction', codec.ShortPercent),
+    ('16s', 'damage', codec.codec(ProjDmgFmt)),
+    ('4s', 'artifact_tag'),
+    ('4s', 'target_detonation_projectile_group_tag'),
+    ('4s', 'geometry_tag'),
+    ('h', 'delay_lower_bound', codec.Time),
+    ('h', 'delay_delta', codec.time_delta('delay_lower_bound')),
+    ('4s', 'local_projectile_group_tag'),
+    ('h', 'nearby_target_radius'),
+    ('78x', None),
     ('32x', None),
 ])
 
@@ -237,6 +343,22 @@ LightningFmt = ('Lightning', [
     ('H', 'color_table_index'),
 ])
 
+def tfl2sb_lpgr(tfl_header, tag_content):
+    # 1. Parse TFL content
+    tfl_tag_data = tfl_header.value + tag_content
+    tfl_lpgr = parse_lpgr(tfl_tag_data)
+
+
+    # 2. Same definition structure, just need to zero a new flag
+    sb_lpgr = tfl_lpgr._replace_raw(
+        visibility_type=0,
+    )
+    sb_full_content = sb_lpgr.value
+
+    # 3. Make new SB headers
+    sb_header = myth_headers.tfl2sb(tfl_header, sb_full_content)
+    return (sb_header, sb_full_content)
+
 def parse_lpgr(data):
     return myth_headers.parse_tag(LpgrFmt, data)
 
@@ -249,8 +371,127 @@ def parse_prgr(data):
 
     return (prgr_head, proj_list)
 
-def parse_proj(data):
-    return myth_headers.parse_tag(ProjFmt, data)
+def tfl2sb_proj(tfl_header, tag_content, tag_map, coll_map):
+    # 1. Parse TFL content
+    tfl_tag_data = tfl_header.value + tag_content
+    tfl_proj = parse_proj(1, tfl_tag_data)
+
+    # 2a. Create OBJE, combine PROJ tag with object tag values
+    obje_tag_id = myth_object.tfl2sb_proj_obje(tfl_header, tfl_proj, tag_map)
+
+    # 2b. Unset changed flags
+    flags = tfl_proj.flags & ~(
+        ProjFlags.IS_GUIDED | # TFL: USES_OWNER_SOUND_PITCH - not relevant, important to unset, breaks dorf bottles
+        ProjFlags.DAMAGE_PROPORTIONAL_TO_MANA | # TFL: COULD_REMAIN_AFTER_DETONATION - this was used in TFL by arrows and javelins
+        ProjFlags.IS_ONLY_DESTROYED_BY_LIFESPAN | # TFL: CANNOT_COLLIDE_WITH_MESH - unused
+        ProjFlags.CONTINUALLY_DETONATES # TFL: CAUSES_SECONDARY_DETONATIONS - unused
+    )
+
+    # 2c. Set Holding damage
+    tfl_damage = tfl_proj.damage
+    if tfl_damage.type == DamageType.HOLDING:
+        # Hold time was hard-coded in TFL, in M2 it's set from the damage value
+        sb_damage = tfl_damage._replace_raw(
+            damage_lower_bound=codec.ShortFixed(int((48+5) * codec.SHORT_FIXED_SF)),
+            damage_delta=codec.short_fixed_delta('damage_lower_bound')(0),
+        )
+    else:
+        sb_damage = tfl_damage
+
+
+    # if utils.maybe_map(tfl_proj.collection_tag, coll_map) != tfl_proj.collection_tag:
+    #     print('SWAPMAP PROJ', tfl_proj.collection_tag, utils.maybe_map(tfl_proj.collection_tag, coll_map))
+
+    inertia_lower_bound = tfl_proj.inertia_lower_bound.value
+    inertia_delta = tfl_proj.inertia_delta.value
+
+    # TODO maybe use the heuristic in proj2info instead
+    # Set dwarf's airstrike bottle (done) inertia to 0 to prevent velocity bug
+    if tfl_header.tag_id == 'dw02':
+        inertia_lower_bound = 0
+        inertia_delta = 0
+
+    all_on = b'\xff' * 4
+    sb_proj = codec.input_codec(ProjFmt)(
+        # Map to existing port tag id, for detail matching
+        collection_tag=utils.maybe_map(tfl_proj.collection_tag, coll_map),
+
+        flags=flags.value,
+        flight_sequence=tfl_proj.flight_sequence,
+        debris_sequence=tfl_proj.debris_sequence,
+        bounce_sequence=tfl_proj.bounce_sequence,
+        splash_or_rebound_effect_type=tfl_proj.splash_or_rebound_effect_type,
+        detonation_projectile_group_tag=tfl_proj.detonation_projectile_group_tag,
+        contrail_projectile_tag=tfl_proj.contrail_projectile_tag,
+        ticks_between_contrails=tfl_proj.ticks_between_contrails,
+        maximum_contrail_count=tfl_proj.maximum_contrail_count,
+        object_tag=obje_tag_id,
+        inertia_lower_bound=inertia_lower_bound,
+        inertia_delta=inertia_delta,
+        random_initial_velocity=tfl_proj.random_initial_velocity.value,
+        volume=tfl_proj.volume,
+        tracking_priority=tfl_proj.tracking_priority,
+        promotion_on_detonation_fraction=tfl_proj.promotion_on_detonation_fraction.value,
+        detonation_frequency=tfl_proj.detonation_frequency.value,
+        media_detonation_frequency=tfl_proj.media_detonation_frequency.value,
+        detonation_velocity=tfl_proj.detonation_velocity.value,
+        projectile_class=tfl_proj.projectile_class,
+        lightning_tag=tfl_proj.lightning_tag,
+
+        flight_sound_tag=tfl_proj.flight_sound_tag,
+        rebound_sound_tag=tfl_proj.rebound_sound_tag,
+        sound_tag_3=tfl_proj.sound_tag_3,
+        sound_tag_4=tfl_proj.sound_tag_4,
+        
+        animation_rate_lower_bound=tfl_proj.animation_rate_lower_bound.value,
+        animation_rate_delta=tfl_proj.animation_rate_delta.value,
+        lifespan_lower_bound=tfl_proj.lifespan_lower_bound.value,
+        lifespan_delta=tfl_proj.lifespan_delta.value,
+        initial_contrail_frequency=tfl_proj.initial_contrail_frequency.value,
+        final_contrail_frequency=tfl_proj.final_contrail_frequency.value,
+        contrail_frequency_delta=tfl_proj.contrail_frequency_delta.value,
+        promoted_projectile_tag=tfl_proj.promoted_projectile_tag,
+        promotion_projectile_group_tag=tfl_proj.promotion_projectile_group_tag,
+        maximum_safe_acceleration=tfl_proj.maximum_safe_acceleration.value,
+        acceleration_detonation_fraction=tfl_proj.acceleration_detonation_fraction.value,
+        use_accel=True,
+        damage=sb_damage.value,
+        artifact_tag=tfl_proj.artifact_tag,
+        target_detonation_projectile_group_tag=tfl_proj.target_detonation_projectile_group_tag,
+        geometry_tag=tfl_proj.geometry_tag,
+        delay_lower_bound=tfl_proj.delay_lower_bound.value,
+        delay_delta=tfl_proj.delay_delta.value,
+        local_projectile_group_tag=tfl_proj.local_projectile_group_tag,
+
+        nearby_target_radius=tfl_proj.nearby_target_radius * 2, # in cells, double
+
+        guided_turning_speed=0,
+        exclude_nearby_target_radius=0,
+        promotion_unit_tag=all_on,
+
+        # Unused:
+        # sound_pitch_lower_bound
+        # sound_pitch_delta
+    )
+    sb_full_content = sb_proj.value
+
+    # 3. Make new SB headers
+    sb_header = myth_headers.tfl2sb(tfl_header, sb_full_content)
+    return (sb_header, sb_full_content)
+
+def parse_proj(game_version, data):
+    return myth_headers.parse_tag(ProjFmtTFL if game_version == 1 else ProjFmt, data)
+
+def tfl2sb_lightning(tfl_header, tag_content):
+    sb_header = myth_headers.tfl2sb(tfl_header, tag_content)
+    lightning = myth_headers.parse_tag_content(LightningFmt, tag_content)
+    flags = lightning.flags | LightningFlags.HAS_TFL_COLLISION_RADIUS
+    lightning = lightning._replace_raw(
+        flags=flags,
+        fade_duration=codec.Time(16) # 16 ticks. magic hack fix for tfl lightning
+    )
+    sb_full_content = lightning.value
+    return (sb_header, sb_full_content)
 
 def parse_lightning(data):
     return myth_headers.parse_tag(LightningFmt, data)

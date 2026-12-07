@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 import enum
-from collections import namedtuple
+from collections import namedtuple, OrderedDict
 import struct
 
 import codec
 import utils
 import mesh_tag
+import loadtags
+import mono2tag
 
 GOR_HEADER_SIZE = 64
 SB_MONO_HEADER_SIZE = 128
@@ -75,15 +77,15 @@ ArchivePriority = {
 # list of tags starts here
 SBMonoHeaderFmt = ('SBMonoHeader', [
     ('h', 'type', ArchiveType),
-    ('H', 'version'),
+    ('H', 'version'), # this is where the real flags are. see loadtags.PluginFlag
     ('32s', 'name', codec.String),
     ('64s', 'description', codec.String),
     ('H', 'entry_tag_count'),
     ('H', 'tag_list_count'),
-    ('4s', 'checksum'),
-    ('L', 'flags'),
+    ('L', 'checksum'), # crc32_blam of the all tag data (not including their headers)
+    ('L', 'flags'), # not really used for anything
     ('L', 'size'),
-    ('4s', 'header_checksum'),
+    ('L', 'header_checksum'), # crc32_blam of the mono header only, computed with its value set to 0
     ('4x', None),
     ('4s', 'signature', codec.String),
 ])
@@ -122,10 +124,10 @@ HaloMonoHeaderFmt = ('HaloMonoHeader', [
     ('64s', 'description', codec.String),
     ('H', 'entry_tag_count'),
     ('H', 'tag_list_count'),
-    ('4s', 'checksum'),
+    ('L', 'checksum'),
     ('L', 'flags'),
     ('L', 'size'),
-    ('4s', 'header_checksum'),
+    ('L', 'header_checksum'),
     ('4x', None),
     ('4s', 'signature', codec.String),
 ])
@@ -198,15 +200,15 @@ HaloHeaderFmt = ('HaloHeader', [
 HaloHeader = codec.codec(HaloHeaderFmt)
 
 def tfl2sb(tfl_header, tag_content):
-    SBHeaderT = codec.make_nt(SBHeaderFmt)
-    sb_header_values = SBHeaderT(
+    SBHeaderI = codec.input_codec(SBHeaderFmt)
+    sb_header = SBHeaderI(
         identifier=0,
         flags=0,
         type=ArchiveType.TAG.value,
         name=tfl_header.name.value,
         tag_type=tfl_header.tag_type.value,
         tag_id=tfl_header.tag_id.value,
-        tag_data_offset=tfl_header.tag_data_offset,
+        tag_data_offset=TAG_HEADER_SIZE,
         tag_data_size=len(tag_content),
         user_data=tfl_header.user_data,
         version=tfl_header.version,
@@ -214,12 +216,11 @@ def tfl2sb(tfl_header, tag_content):
         owner_index=-1,
         signature=b'mth2'
     )
-    sb_header = SBHeader(values=sb_header_values)
-    return normalise_tag_header(sb_header).value + tag_content
+    return normalise_tag_header(sb_header)
 
 def create_tag_header(tag_type, tag_id, tag_name, content_length):
-    HeaderT = codec.make_nt(SBHeaderFmt)
-    header_values = HeaderT(
+    SBHeaderI = codec.input_codec(SBHeaderFmt)
+    return SBHeaderI(
         identifier=0,
         flags=0,
         type=ArchiveType.TAG.value,
@@ -234,16 +235,12 @@ def create_tag_header(tag_type, tag_id, tag_name, content_length):
         owner_index=-1,
         signature=b'mth2'
     )
-    return SBHeader(values=header_values)
 
 def generate_tag_id(tag_name):
     slug = utils.slugify(tag_name).replace('-', '')[:4]
     while len(slug) < 4:
         slug += '0'
     return slug.encode('ascii')
-
-def increment_tag_id(tag_id):
-    return (int.from_bytes(tag_id)+1).to_bytes(4)
 
 def parse_gor_header(header):
     header_data = header[:GOR_HEADER_SIZE]
@@ -268,64 +265,95 @@ def parse_halo_mono_header(header):
 def encode_sb_mono_header(mono):
     return mono.value
 
-def make_plugin(tag_list, plugin_name, plugin_desc):
+def make_plugin(
+    tag_map, plugin_name, plugin_desc,
+    plugin_type=None, version=None
+):
     entrypoint_mesh_headers = []
-    for (tag_header, tag_data) in tag_list:
-        if tag_header.tag_type == 'mesh':
-            entrypoint_mesh_headers.append(mesh_tag.parse_header(tag_data))
+    for (tag_header, tag_data) in tag_map.get('mesh', {}).values():
+        entrypoint_mesh_headers.append((tag_header, mesh_tag.parse_header(tag_data)))
 
     entrypoint_data = b''
-    for mesh_header in entrypoint_mesh_headers:
+    entrypoints = []
+    for (tag_header, mesh_header) in entrypoint_mesh_headers:
         long_name = tag_header.name
-        desc_tag = codec.decode_string(mesh_header.map_description_string_list_tag)
-        for (tag_header, tag_data) in tag_list:
-            if (
-                tag_header.tag_type == 'stli' and
-                tag_header.tag_id == desc_tag and
-                tag_data
-            ):
-                (_, desc_text) = parse_text_tag(tag_data)
-                long_name = parse_stli(desc_text)[0]
-                break
+        desc_tag = codec.String(mesh_header.map_description_string_list_tag)
+        if desc_tag in tag_map.get('stli', {}):
+            (desc_header, desc_data) = tag_map['stli'][desc_tag]
+            (_, desc_text) = parse_text_tag(desc_data)
+            long_name = parse_stli(desc_text)[0]
+
         entrypoint_data += struct.pack(
             '>16s 32s 64s',
             codec.encode_string(tag_header.tag_id),
             codec.encode_string(tag_header.name),
             codec.encode_string(long_name)
         )
+        entrypoints.append(
+            (tag_header.name, (tag_header.tag_id, (tag_header.name, long_name, [plugin_name])))
+        )
+
+    entrypoint_map = OrderedDict([item for (_, item) in sorted(entrypoints)])
+    mono2tag.print_entrypoint_map(entrypoint_map)
+
+    tag_count = sum([len(tag_list) for tag_list in tag_map.values()])
 
     entrypoint_size = len(entrypoint_mesh_headers) * ENTRY_TAG_HEADER_SIZE
-    tag_header_data = b''
-    tag_list_data = b''
-    initial_tag_data_offset = SB_MONO_HEADER_SIZE + entrypoint_size + len(tag_list) * TAG_HEADER_SIZE
+    tag_header_data = bytearray()
+    tag_list_data = bytearray()
+    tag_list_checksum = utils.crc_32_new()
+    initial_tag_data_offset = SB_MONO_HEADER_SIZE + entrypoint_size + tag_count * TAG_HEADER_SIZE
     tag_data_offset = initial_tag_data_offset
 
-    for (tag_header, tag_data) in tag_list:
-        tag_header = tag_header._replace(
-            tag_data_offset = tag_data_offset
-        )
-        tag_header_data += tag_header.value
-        tag_body = tag_data[TAG_HEADER_SIZE:]
-        tag_list_data += tag_body
+    print(f'{len(entrypoints)} entrypoints, {tag_count} tags, encoding...')
 
-        tag_data_offset += len(tag_body)
+    for tag_type, tag_list in tag_map.items():
+        print(tag_type, end='')
+        for (tag_header, tag_data) in tag_list.values():
+            tag_header = tag_header._replace(
+                tag_data_offset = tag_data_offset
+            )
+            tag_header_data += tag_header.value
+            tag_body = tag_data[TAG_HEADER_SIZE:]
+            tag_list_data += tag_body
+            tag_list_checksum = utils.crc_32_checksum(tag_list_checksum, tag_body)
 
-    SBMonoHeaderT = codec.make_nt(SBMonoHeaderFmt)
-    sb_mono_header_values = SBMonoHeaderT(
-        type=ArchiveType.PLUGIN.value,
-        version=0,
+            tag_data_offset += len(tag_body)
+            print('.', end='', flush=True)
+        print()
+
+    print('Done, building plugin header')
+
+    if plugin_type is None:
+        plugin_type = ArchiveType.PLUGIN
+    if version is None:
+        version = 0
+    sb_mono_header = codec.input_codec(SBMonoHeaderFmt)(
+        type=plugin_type.value,
+        version=version,
         name=codec.encode_string(plugin_name[:32]),
         description=codec.encode_string(plugin_desc[:64]),
         entry_tag_count=len(entrypoint_mesh_headers),
-        tag_list_count=len(tag_list),
-        checksum=b'aaaa',
+        tag_list_count=tag_count,
+        checksum=tag_list_checksum,
         flags=0,
         size=initial_tag_data_offset + len(tag_list_data),
-        header_checksum=b'bbbb',
+        header_checksum=0,
         signature=b'dng2',
     )
-    sb_mono_header = SBMonoHeader(values=sb_mono_header_values)
-    return sb_mono_header.value + entrypoint_data + tag_header_data + tag_list_data
+    header_checksum = utils.crc_32(sb_mono_header.value)
+    final_mono_header = sb_mono_header._replace_raw(header_checksum=header_checksum)
+    for (f, val) in final_mono_header._asdict().items():
+        if f == 'version' and final_mono_header.type == ArchiveType.PLUGIN:
+            repr = loadtags.PluginFlag(val)
+        elif f in ['checksum', 'header_checksum']:
+            repr = hex(val)
+        elif type(val) == codec.String:
+            repr = str(val)
+        else:
+            repr = utils.val_repr(val, final_mono_header)
+        print(f'{f:<16} {repr}')
+    return final_mono_header.value + entrypoint_data + tag_header_data + tag_list_data
 
 def mono_header_size(header):
     if type(header).__name__ == 'GORHeader':
@@ -335,8 +363,8 @@ def mono_header_size(header):
 
 def parse_mono_header(filename, data):
     is_sb = data[124:128] == b'dng2'
-    is_tfl = not is_sb and data[:4] == b'\x00\x01\x00\x01'
     is_halo = data[124:128] == b'ding'
+    is_tfl = not is_sb and not is_halo and data[:4] == b'\x00\x01\x00\x01'
 
     if not is_tfl and not is_sb and not is_halo:
         raise ValueError("Incompatible game version")
@@ -401,13 +429,19 @@ def parse_mono_header(filename, data):
     )
 
 def tag_has_data(data):
-    return len(data) > 64
+    return len(data) > TAG_HEADER_SIZE
+
+def content(data):
+    return data[TAG_HEADER_SIZE:]
 
 def parse_header(data):
     version = data[60:64]
-    is_tfl = version == b'myth'
     is_sb = version == b'mth2'
     is_halo = version == b'blam'
+    is_tfl = version == b'myth'
+    if version == b'\x00\x00\x00\x00':
+        print('MISSING TAG SIGNATURE')
+        return
 
     if not is_tfl and not is_sb and not is_halo:
         raise ValueError(f"Incompatible game version: {version}")
@@ -441,6 +475,9 @@ def get_mono_tags(data, mono_header):
 
 def parse_tag(fmt, data):
     return codec.codec(fmt)(data, offset=TAG_HEADER_SIZE)
+
+def parse_tag_content(fmt, data):
+    return codec.codec(fmt)(data)
 
 def parse_text_tag(data):
     header = parse_header(data)
@@ -482,6 +519,9 @@ def update_stli(tag_text, target_idx, new_content):
                 current.append(char)
                 updated.append(char)
     return bytes(updated)
+
+def tfl2sb_text_format(text_data):
+    return text_data.replace(b'\\', b'|')
 
 def game_version(header):
     if header.signature == 'myth':

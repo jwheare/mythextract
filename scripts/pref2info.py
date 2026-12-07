@@ -48,7 +48,7 @@ DEBUG = (os.environ.get('DEBUG') == '1')
 def parse_pref_color(color_data):
     (r, ra, g, ga, b, ba, flags) = struct.unpack("B B B B B B H", color_data)
     vals = ((r, g, b), (ra, ga, ba), flags)
-    return f'\x1b[48;2;{r};{g};{b}m \x1b[0m {vals}'
+    return f'{utils.ansi_rgb(" ", r, g, b)} {vals}'
 
 NetPrefsFmt = ('NetPrefs', [
     ('32s', 'game_name', codec.String),

@@ -48,8 +48,9 @@ def prompt(prompt_path, bitmap_count):
 def parse_256_tag(data):
     try:
         header = myth_headers.parse_header(data)
+        print(header)
         if header.tag_type == '.256':
-            coll_header = myth_collection.parse_collection_header(data, header)
+            coll_header = myth_collection.parse_collection_header(data)
             color_table = myth_collection.parse_color_table(data, coll_header)
             myth_collection.parse_bitmap_instance(data, coll_header)
             myth_collection.parse_sequences(data, coll_header)

@@ -66,21 +66,21 @@ def parse_level(level, tags):
 def parse_mesh_tag(game_version, tags, data_map, mesh_id):
     mesh_tag_data = loadtags.get_tag_data(tags, data_map, 'mesh', mesh_id)
 
-    mesh_header = mesh_tag.parse_header(mesh_tag_data)
-    
+    mesh_header = mesh_tag.parse_header_version(game_version, mesh_tag_data)
+
     locations = [l for (l, th) in tags['mesh'][mesh_id]]
 
     print('data len', len(mesh_tag_data))
-    print_header(mesh_header, mesh_id, locations)
+    print_header(mesh_header, mesh_id, mesh_tag_data, locations)
 
     # editor_data = mesh_tag.parse_oak_editor_data(mesh_header, mesh_tag_data)
     # import json
     # print('editor_data', json.dumps(editor_data, indent=1))
 
-def print_header(mesh_header, mesh_id, locations=None):
+def print_header(mesh_header, mesh_id, mesh_tag_data, locations=None):
     for i, (f, val) in enumerate(mesh_header._asdict().items()):
-        print(f'{f:<42} {utils.val_repr(val)}')
-        # print(f'[{mesh_id}] {f:<42} {utils.val_repr(val)} {locations}')
+        # print(f'{f:<42} {utils.val_repr(val)}')
+        print(f'[{mesh_id}] {f:<42} {utils.val_repr(val)} {locations}')
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:

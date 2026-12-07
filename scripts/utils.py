@@ -2,6 +2,8 @@ import re
 import struct
 import sys
 import unicodedata
+import math
+import zlib
 
 import cProfile
 import pstats
@@ -47,8 +49,15 @@ def val_repr(val, nt=None):
         return f'0x{val.hex()}'
     elif type(val) is float:
         return f'{val:.03f}'
+    elif type(val) is list:
+        return ''.join([f'\n{val_repr(item)}' for item in val])
+    elif isinstance(val, codec._ListCodec):
+        return ' '.join([val_repr(item) for item in val.items])
     elif isinstance(val, codec.Color):
-        return f'\x1b[48;2;{int(val.r)};{int(val.g)};{int(val.b)}m \x1b[0m {repr(val)}'
+        flags = ''
+        if val.flags:
+            flags = f' ({val.flags})'
+        return f'{ansi_rgb(" ", val.r, val.g, val.b)} {codec.color_hex(val)}{flags}'
     elif nt and isinstance(val, codec._Delta):
         upper = val.upper_bound(nt)
         if upper:
@@ -64,6 +73,15 @@ def iter_unpack(start, count, fmt, data):
 
 def cap_title(string):
     return ' '.join([w.title() for w in string.split('_')])
+
+def hue_to_rgb(h):
+    return tuple(
+        round(255 * max(0, min(1, abs(((h / 60 + k) % 6) - 3) - 1)))
+        for k in (0, 4, 2)
+    )
+
+def ansi_rgb(text, r, g, b):
+    return f'\x1b[48;2;{int(r)};{int(g)};{int(b)}m{text}\x1b[0m'
 
 def ansi_format(text, color=None, lpad=None, rpad=None):
     text = str(text)
@@ -113,6 +131,7 @@ TagTypes = {
     'meef': "Mesh Effect",
     'meli': "Mesh Lighting",
     'mesh': "Meshes",
+    'moov': "Movies", # TFL
     'anim': "Model Animations",
     'mode': "Models",
     'mons': "Monsters",
@@ -123,6 +142,7 @@ TagTypes = {
     'prel': "Preloaded Data",
     'prgr': "Projectile Groups",
     'proj': "Projectiles",
+    'reva': "Render Variables", # TFL
     'reco': "Recordings",
     'save': "Saved Games",
     'scen': "Scenery",
@@ -223,3 +243,91 @@ def profileEnd():
 
 def clamp(val, min_val, max_val):
     return max(min(val, max_val), min_val)
+
+# Rotation
+
+FULL_CIRCLE = 65536
+QUARTER_CIRCLE = FULL_CIRCLE // 4
+HALF_CIRCLE = FULL_CIRCLE // 2
+THREE_QUARTER_CIRCLE = QUARTER_CIRCLE * 3
+
+def angle_to_float(v):
+    return v * (2.0 * math.pi / FULL_CIRCLE)
+
+def accurate_sinf(v):
+    # Make sure we have very exact answers for 90 degree increments
+    if v == 0:
+        return 0.0
+    if v == QUARTER_CIRCLE:
+        return 1.0
+    if v == HALF_CIRCLE:
+        return 0.0
+    if v == THREE_QUARTER_CIRCLE:
+        return -1.0
+    return math.sin(angle_to_float(v))
+
+def accurate_cosf(v):
+    # Make sure we have very exact answers for 90 degree increments
+    if v == 0:
+        return 1.0
+    if v == QUARTER_CIRCLE:
+        return 0.0
+    if v == HALF_CIRCLE:
+        return -1.0
+    if v == THREE_QUARTER_CIRCLE:
+        return 0.0
+    return math.cos(angle_to_float(v))
+
+def pos_rotator(yaw, pitch):
+    sin_yaw = accurate_sinf(yaw)
+    cos_yaw = accurate_cosf(yaw)
+    sin_pitch = accurate_sinf(pitch)
+    cos_pitch = accurate_cosf(pitch)
+
+    def rotate(x, y, z):
+        out_x = x * sin_yaw - y * cos_yaw
+        out_y = -x * cos_yaw * sin_pitch - y * sin_yaw * sin_pitch + z * cos_pitch
+        out_z = -x * cos_yaw * cos_pitch - y * sin_yaw * cos_pitch - z * sin_pitch
+        return out_x, out_y, out_z
+
+    return rotate
+
+def magnitude(a, b, c):
+    return math.sqrt(a * a + b * b + c * c)
+
+def tfl2sb_tint(tfl_rgb, tfl_fraction):
+    """
+    tfl_rgb:    (red, green, blue), each 0..65535
+    tfl_fraction: 0..256
+    Returns (sb_rgb, sb_fraction) for the equation that uses the /5 luminance.
+    """
+    minimum_tint_channel = min(tfl_rgb)
+    one_minus_minimum_tint = codec.FIXED_SF - minimum_tint_channel
+
+    sb_fraction = tfl_fraction * one_minus_minimum_tint // codec.FIXED_SF
+
+    # Pure white tint: nothing to add
+    if one_minus_minimum_tint == 0:
+        return (0, 0, 0), sb_fraction
+
+    # Chroma-only tint colour, divided by 1.2 to cancel the /5 brightening.
+    # Darkest channel -> 0, brightest channel -> at most 1/1.2, so no clamp needed.
+    sb_rgb = tuple(
+        (channel - minimum_tint_channel) * codec.FIXED_SF * 5 // (6 * one_minus_minimum_tint)
+        for channel in tfl_rgb
+    )
+
+    return sb_rgb, sb_fraction
+
+def maybe_map(key, mapping):
+    return mapping.get(key, key)
+
+CRC_NEW = 0xFFFFFFFF
+def crc_32_new():
+    return CRC_NEW
+
+def crc_32_checksum(crc, buffer):
+    return zlib.crc32(buffer, crc ^ 0xFFFFFFFF) ^ 0xFFFFFFFF
+
+def crc_32(buffer):
+    return crc_32_checksum(crc_32_new(), buffer)

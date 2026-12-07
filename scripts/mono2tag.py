@@ -37,36 +37,44 @@ Tags ({tag_id})
 -----+------+------+------+----------+-------"""
         )
         for i, tag_header in enumerate(myth_headers.get_mono_tags(data, mono_header)):
-            tag_id_hex = tag_header.tag_id.value.hex()
-            tag_id_print = tag_id_hex if myth_headers.is_halo_tag(tag_header) else tag_header.tag_id
-            tag_id_col = '    ' if myth_headers.is_halo_tag(tag_header) else tag_header.tag_id
-            if (
-                (not tag_id and not tag_type)
-                or tag_type == 'all'
-                or (tag_type == tag_header.tag_type and (
-                    tag_id == tag_header.tag_id or
-                    tag_id == f'idx={i}' or
-                    tag_id == f'hex={tag_id_hex}' or
-                    tag_id == 'all'
-                ))
-            ):
-                print(
-                    f' {i:03} | '
-                    f'{tag_header.signature} | '
-                    f'{tag_header.tag_type} | '
-                    f'{tag_id_col} | '
-                    f'{tag_id_hex} | '
-                    f'{tag_header.name}'
-                )
-                if tag_id and tag_type:
-                    if tag_type != 'all' and tag_id != 'all':
-                        export_tag(tag_header, data, tag_id_print, output_file)
-                        return
-                    else:
-                        export_tag(tag_header, data, tag_id_print, output_file, do_prompt=False)
+            if tag_id and len(tag_id) > 4:
+                for t_id in tag_id.split(','):
+                    maybe_export_tag_header(i, tag_header, t_id, tag_type, data, output_file, do_prompt=False)
+            else:
+                maybe_export_tag_header(i, tag_header, tag_id, tag_type, data, output_file)
 
     except (struct.error, UnicodeDecodeError) as e:
         raise ValueError(f"Error processing binary data: {e}")
+
+def maybe_export_tag_header(i, tag_header, tag_id, tag_type, data, output_file, do_prompt=True):
+    tag_id_hex = tag_header.tag_id.value.hex()
+    tag_id_print = tag_id_hex if myth_headers.is_halo_tag(tag_header) else tag_header.tag_id
+    tag_id_col = '    ' if myth_headers.is_halo_tag(tag_header) else tag_header.tag_id
+    if (
+        (not tag_id and not tag_type)
+        or tag_type == 'all'
+        or (tag_type == tag_header.tag_type and (
+            tag_id == tag_header.tag_id or
+            tag_id == f'idx={i}' or
+            tag_id == f'hex={tag_id_hex}' or
+            tag_id == 'all' or
+            not tag_id
+        ))
+    ):
+        print(
+            f' {i:03} | '
+            f'{tag_header.signature} | '
+            f'{tag_header.tag_type} | '
+            f'{tag_id_col} | '
+            f'{tag_id_hex} | '
+            f'{tag_header.name}'
+        )
+        if tag_id and tag_type:
+            if tag_type != 'all' and tag_id != 'all':
+                export_tag(tag_header, data, tag_id_print, output_file, do_prompt=do_prompt)
+                return
+            else:
+                export_tag(tag_header, data, tag_id_print, output_file, do_prompt=False)
 
 def debug_mono_header(mono_header, data):
     if DEBUG:
@@ -129,7 +137,7 @@ NameColorMap = {
 }
 def name2color(text):
     """If the name starts with a 3 digit number, apply a color"""
-    m = re.search(r'^(\d)\d{2,2}', text)
+    m = re.search(r'^(\d)\d{2,2}', str(text))
     if m:
         return NameColorMap.get(m.group(1))
 
@@ -205,11 +213,12 @@ if __name__ == "__main__":
     tag_id = None
     output_file = None
 
-    if len(sys.argv) >= 4:
+    if len(sys.argv) >= 3:
         tag_type = sys.argv[2]
-        tag_id = sys.argv[3]
-        if len(sys.argv) == 5:
-            output_file = sys.argv[4]
+        if len(sys.argv) >= 4:
+            tag_id = sys.argv[3]
+            if len(sys.argv) == 5:
+                output_file = sys.argv[4]
     
     try:
         main(input_file, tag_type, tag_id, output_file)

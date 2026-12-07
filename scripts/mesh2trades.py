@@ -96,7 +96,7 @@ def main(game_directory, level, plugin_names):
                     level_name, DIFFICULTY, GAME_TYPE
                 )
 
-                detect_flag_issues(game_types, game_type_units, palette, tags, data_map)
+                detect_flag_issues(game_version, game_types, game_type_units, palette, tags, data_map)
 
                 for game_type in game_types:
                     if not CSV and not JSON:
@@ -270,14 +270,14 @@ def print_missing_markers(game_type, unit_markers, ambient_markers, label):
             print(f'{game_type:>8} ambient  {tag_id} {count}')
     return total_markers
 
-def detect_flag_issues(game_types, game_type_units, palette, tags, data_map):
+def detect_flag_issues(game_version, game_types, game_type_units, palette, tags, data_map):
     game_type_items = {}
     test_difficulties = []
     if mesh_tag.MarkerType.SCENERY in palette:
         for scenery in palette[mesh_tag.MarkerType.SCENERY]:
             tag_id = scenery['tag']
             (location, tag_header, tag_data) = loadtags.get_tag_info(tags, data_map, 'scen', tag_id)
-            scen_tag = myth_tags.parse_scenery(tag_data) if tag_data else None
+            scen_tag = myth_tags.parse_scenery(game_version, tag_data) if tag_data else None
             if scen_tag:
                 scen_game_types = mesh_tag.netgame_flag_info(scenery['netgame_flags'])
                 for marker_id, marker in scenery['markers'].items():
@@ -588,7 +588,9 @@ def parse_units(
                             'tag', 'type', 'pos', 'flags'
                         ]
                     } | {
-                        'position': mesh_tag.normalise_position(mesh_header, marker['pos']),
+                        'position': mesh_tag.normalise_position(
+                            game_version, mesh_header, marker['pos']
+                        ),
                         'flags': mesh_tag.marker_flag_info(marker['flags']),
                         'game_types': netgame_info,
                         'tradeable': marker_tradeable,

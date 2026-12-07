@@ -53,10 +53,10 @@ def print_markers(game_version, mesh_tag_location, mesh_tag_data, tags, data_map
             (location, tag_header, tag_data) = loadtags.get_tag_info(tags, data_map, tag_type, tag_id)
             if tag_type and not tag_data:
                 print(palette_index, tag_type, tag_id, p_val)
-            scen_tag = myth_tags.parse_scenery(tag_data) if tag_type == 'scen' and tag_data else None
-            mismatch_tree = collmismatch.check_unit_collection_mismatch(game_version, tags, data_map, tag_type, tag_id)
-            if mismatch_tree:
-                mismatched_unit_collections[tag_id] = mismatch_tree
+            scen_tag = myth_tags.parse_scenery(game_version, tag_data) if tag_type == 'scen' and tag_data else None
+            # mismatch_tree = collmismatch.check_unit_collection_mismatch(game_version, tags, data_map, tag_type, tag_id)
+            # if mismatch_tree:
+            #     mismatched_unit_collections[tag_id] = mismatch_tree
             tag_header_print = f'[{tag_header.name}] ' if tag_header else ''
             flag_info = mesh_tag.palette_flag_info(p_val['flags'])
             flags = f'(flags={'/'.join(flag_info)}) ' if len(flag_info) else ''
@@ -64,7 +64,8 @@ def print_markers(game_version, mesh_tag_location, mesh_tag_data, tags, data_map
             netgame = f'(netgame={'/'.join(netgame_info)}) ' if len(netgame_info) else ''
             print(
                 f'{mesh_id} '
-                f'{palette_type} {palette_index:<2} '
+                f'{palette_type} '
+                f'{palette_index:<2} '
                 f'[{tag_id}] {tag_header_print}'
                 f'team={p_val['team_index']} '
                 f'{flags}'
@@ -86,13 +87,17 @@ def print_markers(game_version, mesh_tag_location, mesh_tag_data, tags, data_map
                         scen_info = f'({mesh_tag.netgame_scoring_name(scen_tag_info[0])}: {scen_tag_info[1]}) '
 
                 print(
-                    f'{palette_type} {palette_index:<2} '
+                    f'{palette_type} '
+                    f'{palette_index:<2} '
                     f'[{tag_id}] {tag_header_print}'
-                    f'- {marker_id:<5} ({marker['idx']}) '
+                    f'- {marker_id:<5} '
+                    f'({marker['idx']}) '
                     f'{flags}'
                     f'{difficulty}'
                     f'{scen_info}'
-                    f'facing={marker['facing']:06.2f} '
+                    f'yaw={marker['yaw']:.2f} '
+                    f'pitch={marker['pitch']:.2f} '
+                    f'height={marker['height']:.2f} '
                     f'pos={[round(po, 2) for po in marker['pos']]} '
                 )
             print('-')
@@ -110,7 +115,7 @@ def print_markers(game_version, mesh_tag_location, mesh_tag_data, tags, data_map
                         f'- {marker_id:<5} '
                         f'flags={orphan_info['flags']} '
                         f'min_difficulty={orphan_info['min_difficulty']} '
-                        f'facing={orphan_info['facing']:06.2f} '
+                        f'yaw={orphan_info['yaw']:.2f} '
                         f'pos={[round(po, 2) for po in orphan_info['pos']]} '
                     )
 

@@ -395,9 +395,9 @@ def convert_mp3(aifc_path):
     TIME and print('convert_mp3', f'{(time.perf_counter() - t):.3f}')
     return output_path
 
-def convert_smk_mp4(smk_path):
+def convert_smk(smk_path, suffix='mp4'):
     t = time.perf_counter()
-    output_path = smk_path.with_suffix('.mp4')
+    output_path = smk_path.with_suffix(f'.{suffix}')
     subprocess.run([
         "ffmpeg", "-hide_banner", "-loglevel", "error",
         "-y",
@@ -410,7 +410,7 @@ def convert_smk_mp4(smk_path):
         "-c:a", "aac",
         "-b:a", "128k",
         "-movflags", "+faststart",
-        smk_path.with_suffix('.mp4')
+        output_path
     ])
     TIME and print('convert_smk_mp4', f'{(time.perf_counter() - t):.3f}')
     return output_path

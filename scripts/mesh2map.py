@@ -143,7 +143,7 @@ def mesh_data(
         'plugins': [os.path.basename(p) for p in plugin_names],
     }
 
-    width, height = mesh_tag.mesh_dimensions(mesh_header)
+    width, height = mesh_tag.mesh_dimensions(game_version, mesh_header)
     data['width'] = width
     data['height'] = height
 
@@ -167,6 +167,7 @@ def mesh_data(
     data['units'] = mesh2trades.rekey_teams_all(mesh_header, all_units)
     for gt in game_types:
         locations = mesh_tag.netgame_locations(
+            game_version,
             mesh_header, gt, palette, tags, data_map
         )
         filtered_locations = [loc for loc in locations if loc['team'] is None or loc['team'] in all_units]
@@ -226,8 +227,12 @@ def mesh_data(
     else:
         print('! exists', shadow_out_path)
 
-    mesh_cells, mesh_cells_hash = mesh_tag.parse_mesh_cells(mesh_header, mesh_tag_data)
-    (terrain_width, terrain_height, terrain_rows) = mesh_tag.export_terrain(mesh_cells)
+    mesh_cells, mesh_cells_hash = mesh_tag.parse_mesh_cells(
+        game_version, mesh_header, mesh_tag_data
+    )
+    (terrain_width, terrain_height, terrain_rows) = mesh_tag.export_terrain(
+        game_version, mesh_cells
+    )
     terrain_path = f'img/terrain/terrain-{mesh_cells_hash}.png'
     data['terrain_path'] = terrain_path
 
@@ -241,7 +246,7 @@ def mesh_data(
     else:
         print('! exists', terrain_out_path)
 
-    (scen, scen_hash) = mesh_tag.impassable_scenery(mesh_header, palette, tags, data_map)
+    (scen, scen_hash) = mesh_tag.impassable_scenery(game_version, mesh_header, palette, tags, data_map)
     (scen_width, scen_height, scen_rows) = mesh_tag.export_impassable_scenery(mesh_cells, scen)
     scen_path = f'img/scen/scen-{scen_hash}.png'
     data['impassable_scenery_path'] = scen_path
@@ -262,7 +267,9 @@ def mesh_data(
     data['max_height'] = max_height
     data['min_height'] = min_height
     data['height_range'] = height_range
-    (height_width, height_height, height_rows) = mesh_tag.export_terrain_height(mesh_cells)
+    (height_width, height_height, height_rows) = mesh_tag.export_terrain_height(
+        game_version, mesh_cells
+    )
 
     height_out_path = output_dir / height_path
     height_out_path.parent.mkdir(parents=True, exist_ok=True)

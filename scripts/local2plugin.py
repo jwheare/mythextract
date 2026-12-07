@@ -3,14 +3,96 @@ import sys
 import os
 import pathlib
 
+
+import codec
+import loadtags
 import myth_headers
+import mesh_tag
+import myth_model
+import myth_tags
+import myth_projectile
+import myth_object
+import myth_sound
+import mons_tag
+import myth_collection
+import tfl2sb_collection_map
+import mesh2web
 
 DEBUG = (os.environ.get('DEBUG') == '1')
+TFL = (os.environ.get('TFL') == '1')
+STOCK = (os.environ.get('STOCK') == '1')
+TAGSETS_LAST = (os.environ.get('TAGSETS_LAST') == '1')
+ADDON = os.environ.get('ADDON')
+CUTSCENES = (os.environ.get('CUTSCENES') == '1')
+SKIP_PROMPT = (os.environ.get('SKIP_PROMPT') == '1')
 
-def main(local_folder, plugin_name, plugin_desc):
+COLL_MAP = {}
+SKIP_RLE = {}
+
+def build_coll_map(coll_map):
+    skipped = []
+    both = []
+    skipped_rles = 0
+    for tfl_tag, (sb_tag, skip_rle) in coll_map.items():
+        tag_match = tfl_tag == sb_tag
+        has_rles = len(skip_rle) > 0
+        if tag_match and not has_rles:
+            skipped.append(tfl_tag)
+        else:
+            if not tag_match:
+                COLL_MAP[tfl_tag] = sb_tag
+            if has_rles:
+                skipped_rles += len(skip_rle)
+                SKIP_RLE[tfl_tag] = skip_rle
+            if not tag_match and has_rles:
+                both.append(tfl_tag)
+    print('---')
+    print('COLL_MAP   total:', len(coll_map))
+    print('COLL_MAP skipped:', len(skipped))
+    print('COLL_MAP    rles:', len(SKIP_RLE), skipped_rles, b','.join(SKIP_RLE.keys()).decode())
+    print('COLL_MAP   colls:', len(COLL_MAP), b','.join(COLL_MAP.keys()).decode())
+    print('COLL_MAP    both:', len(both), b','.join(both).decode())
+
+def convert(tag_type, converter, tag_map, cutscenes=None, skip_rle=False):
+    if tag_type not in tag_map:
+        tag_map[tag_type] = {}
+        return
+    new_map = {}
+    del_map = []
+    for (tag_header, tag_data) in tag_map[tag_type].values():
+        print(tag_header.tag_type, tag_header.tag_id, tag_header.name)
+        del_map.append(tag_header.tag_id)
+        args = [tag_header, myth_headers.content(tag_data), tag_map, COLL_MAP]
+        if skip_rle:
+            args.append(SKIP_RLE)
+        if cutscenes is not None:
+            (new_header, new_content, tag_cutscenes) = converter(*args)
+            cutscenes += tag_cutscenes
+        else:
+            (new_header, new_content) = converter(*args)
+        new_map[new_header.tag_id] = (
+            new_header, new_header.value + new_content
+        )
+
+    for k in del_map:
+        del tag_map[tag_type][k]
+    for k, v in new_map.items():
+        tag_map[tag_type][k] = v
+
+def add_tags(path, tag_map):
+    for (header, tag_data) in read_tags(path):
+        tag_type = header.tag_type.decode('ascii')
+        if tag_type not in tag_map:
+            tag_map[tag_type] = {}
+        tag_map[tag_type][header.tag_id] = (header, tag_data)
+
+def main(local_folder, plugin_name, plugin_desc, output_dir):
     """
     Build a local folder of tags into a plugin
     """
+
+    if TFL:
+        build_coll_map(tfl2sb_collection_map.MAP)
 
     if not plugin_name:
         plugin_name = input(f"Choose a plugin name: ").strip().lower()
@@ -18,50 +100,274 @@ def main(local_folder, plugin_name, plugin_desc):
     if not plugin_desc:
         plugin_desc = input(f"Choose a plugin description (optional): ").strip().lower()
 
-    tag_list = list(read_tags(local_folder))
-    plugin_data = myth_headers.make_plugin(tag_list, plugin_name, plugin_desc)
-    output_dir = '../output/local2plugin'
-    output_path = pathlib.Path(sys.path[0], output_dir).resolve()
+    tag_map = {}
+    add_tags(local_folder, tag_map)
+
+    if TFL:
+        dirs = [
+            '../input/tfl/tfl-detail collections',
+            # Additional hard coded tags
+            # prgr.in01 - internal hold effect
+            # TODO check to make sure other internal effects are included
+            # soun.scwi - win screen (postgame music) -> muws
+            # soun.sclo - loss screen (postgame music) -> muls
+            '../input/tfl/tfl-builtin',
+        ]
+        if STOCK:
+            # TFL has 3 patched maps released in a Local
+            # 63fx (2 ml)
+            # 64fx (62ri)
+            # 65fx (20m2)
+            # We remove the old ones in brackets below
+            dirs.append('../input/tfl/tfl-patch')
+        for tfl_tag_dir in dirs:
+            tfl_tag_path = pathlib.Path(sys.path[0], tfl_tag_dir).resolve()
+            add_tags(tfl_tag_path, tag_map)
+
+    cutscenes = []
+    if TFL:
+        myth_object.make_tfl_preset_objects(tag_map)
+        # Convert tags that need to see other tags
+        convert('arti', mons_tag.tfl2sb_artifact, tag_map)
+        convert('core', myth_collection.tfl2sb_collection_ref, tag_map)
+        convert('proj', myth_projectile.tfl2sb_proj, tag_map)
+        convert('scen', myth_tags.tfl2sb_scenery, tag_map)
+        convert('mons', mons_tag.tfl2sb_mons, tag_map)
+
+        # Fix TFL Models
+        print('Fixing TFL models');
+        fix_tfl_models(tag_map)
+
+        convert('.256', myth_collection.tfl2sb_collection, tag_map, skip_rle=True)
+
+        if STOCK:
+            # Remove the patched stock netmaps
+            tag_map['mesh'].pop('2 ml', None)
+            tag_map['mesh'].pop('62ri', None)
+            tag_map['mesh'].pop('20m2', None)
+        convert('mesh', mesh_tag.tfl2sb_mesh, tag_map, cutscenes=cutscenes)
+
+        # Don't convert these now we're done with them
+        tag_map.pop('moov', None)
+
+        # Move new_obje to obje
+        tag_map['obje'] = tag_map.pop('new_obje', {})
+
+
+    version = 0
+    plugin_flags = loadtags.PluginFlag(0)
+    if TFL:
+        plugin_flags |= loadtags.PluginFlag.VTFL
+    if TAGSETS_LAST:
+        plugin_flags |= loadtags.PluginFlag.TAGSETS_LAST
+
+    plugin_type = myth_headers.ArchiveType.PLUGIN
+    if ADDON:
+        plugin_type = myth_headers.ArchiveType.ADDON
+        version = int(ADDON)
+    else:
+        version = plugin_flags.value
+    plugin_data = myth_headers.make_plugin(
+        tag_map, plugin_name, plugin_desc,
+        plugin_type=plugin_type, version=version
+    )
+
+    cutscene_count = len(cutscenes)
+    if cutscene_count:
+        print(f'Cutscenes: {cutscene_count}')
+    for (cutscene_name, cutscene_data) in cutscenes:
+        print(cutscene_name, len(cutscene_data))
+
+    if not output_dir:
+        output_dir = '../output/local2plugin'
+        output_path = pathlib.Path(sys.path[0], output_dir).resolve()
+    else:
+        output_path = pathlib.Path(output_dir)
 
     plugin_path = output_path / plugin_name
-    if prompt(plugin_path):
+    if SKIP_PROMPT or prompt(plugin_path, 'Save plugin to'):
         output_path.mkdir(parents=True, exist_ok=True)
         with open(plugin_path, 'wb') as plugin_file:
             plugin_file.write(plugin_data)
 
-def prompt(plugin_path):
+    if CUTSCENES and cutscene_count:
+        cutscenes_path = output_path / f'{plugin_name}Cutscenes'
+        if prompt(cutscenes_path, 'Save cutscenes to'):
+            cutscenes_path.mkdir(parents=True, exist_ok=True)
+            for (cutscene_name, cutscene_data) in cutscenes:
+                cutscene_path = cutscenes_path / f'{cutscene_name}.smk'
+                with open(cutscene_path, 'wb') as cutscene_file:
+                    cutscene_file.write(cutscene_data)
+                print('Wrote', cutscene_path)
+                mov_path = mesh2web.convert_smk(cutscene_path, 'mov')
+                print('Re-encoded', mov_path)
+
+    print('All done!')
+
+def fix_tfl_models(tag_map):
+    for model_id, (model_header, model_tag_data) in tag_map.get('mode', {}).items():
+        model = myth_model.parse_model(model_tag_data)
+        geom_tag = codec.String(model.geometry_tag)
+        if geom_tag in tag_map.get('geom', {}):
+            (geom_header, geom_tag_data) = tag_map['geom'][geom_tag]
+            geom = myth_model.parse_geom(myth_headers.game_version(geom_header), geom_tag_data)
+            (new_geom, new_geom_data, new_model, new_model_data) = myth_model.fix_tfl_model(
+                model_header,
+                geom, myth_headers.content(geom_tag_data),
+                model, myth_headers.content(model_tag_data)
+            )
+            new_geom_header = myth_headers.normalise_tag_header(
+                geom_header,
+                tag_data_size=len(new_geom_data)
+            )
+            tag_map['geom'][new_geom_header.tag_id] = (
+                new_geom_header, new_geom_header.value + new_geom_data
+            )
+            new_model_header = myth_headers.normalise_tag_header(
+                model_header,
+                tag_data_size=len(new_model_data)
+            )
+
+            tag_map['mode'][new_model_header.tag_id] = (
+                new_model_header, new_model_header.value + new_model_data
+            )
+        else:
+            print('missing geom for model', model_id, geom_tag)
+
+def prompt(plugin_path, text):
     exists = "[Exists] " if plugin_path.exists() else ""
-    response = input(f"{exists}Save plugin to: {plugin_path} [Y/n]: ").strip().lower()
+    response = input(f"{exists}{text}: {plugin_path} [Y/n]: ").strip().lower()
     return response in {"", "y", "yes"}
 
 def read_tags(root_dir):
     for dirpath, _, filenames in os.walk(root_dir):
         for filename in filenames:
             file_path = os.path.join(dirpath, filename)
-            if DEBUG:
-                print(file_path, end='')
-            try:
-                with open(file_path, 'rb') as f:
-                    try:
-                        header_data = f.read(myth_headers.TAG_HEADER_SIZE)
-                        header = myth_headers.parse_header(header_data)
-                        tag_data = header_data + f.read()
-                        if DEBUG:
-                            print(f" √")
-                        yield (header, tag_data)
-                    except ValueError:
-                        if DEBUG:
-                            print(f" .")
-                        pass
-            except Exception as e:
+            if filename == '.DS_Store':
+                continue
+            with open(file_path, 'rb') as f:
+                header_data = f.read(myth_headers.TAG_HEADER_SIZE)
+                header = myth_headers.parse_header(header_data)
+                if not header:
+                    print('Skip', file_path)
+                    continue
+
                 if DEBUG:
-                    print(f" ! failed: {e}")
-                else:
-                    print(f"! failed: {file_path} {e}")
+                    print(header.tag_type, header.tag_id, file_path)
+
+                # if header.tag_type != 'part':
+                #     continue
+                mesh_filter = [
+                    # 'ambu',
+                    # '03di',
+                    # '09sm',
+                    # 'land',
+                    # 'cama',
+                    # '23ro',
+                    # 'dehc',
+                    # 'zm16',
+                    # '18al',
+                    # '06ft',
+                    # 'mall',
+                    # '04co',
+                    # 'juni',
+                ]
+                if len(mesh_filter) and header.tag_type == 'mesh' and header.tag_id not in mesh_filter:
+                    print('skip', header.tag_type, header.tag_id)
+                    continue
+                tag_content = f.read()
+                if TFL:
+                    if header.tag_type in ['reva']:
+                        # Skip these, they aren't being used in the conversion
+                        continue
+                    if header.tag_type in [
+                        'arti', '.256', 'core',
+                        'mesh', 'mons', 'proj', 'scen',
+                    ]:
+                        # Process these at the end, they need other tags
+                        pass
+                    elif header.tag_type == 'geom':
+                        (header, tag_content) = myth_model.tfl2sb_geom(header, tag_content)
+                    elif header.tag_type == 'mode':
+                        (header, tag_content) = myth_model.tfl2sb_model(header, tag_content)
+                    elif header.tag_type == 'part':
+                        (header, tag_content) = myth_tags.tfl2sb_particle_sys(header, tag_content)
+                    elif header.tag_type == 'meef':
+                        (header, tag_content) = myth_tags.tfl2sb_mesh_effect(header, tag_content)
+                    elif header.tag_type == 'medi':
+                        (header, tag_content) = myth_tags.tfl2sb_media(header, tag_content)
+                    elif header.tag_type == 'meli':
+                        (header, tag_content) = myth_tags.tfl2sb_mesh_lighting(header, tag_content)
+                    elif header.tag_type == 'soun':
+                        (header, tag_content) = myth_sound.tfl2sb_soun(header, tag_content)
+                    elif header.tag_type == 'lpgr':
+                        (header, tag_content) = myth_projectile.tfl2sb_lpgr(header, tag_content)
+                    elif header.tag_type == 'ligh':
+                        (header, tag_content) = myth_projectile.tfl2sb_lightning(header, tag_content)
+                    elif header.tag_type in ['stli', 'text']:
+                        tag_header = myth_headers.parse_header(tag_data)
+                        tag_content = myth_headers.tfl2sb_text_format(tag_content)
+                        header = myth_headers.tfl2sb(header, tag_content)
+                    else:
+                        header = myth_headers.tfl2sb(header, tag_content)
+                    header_data = header.value
+                tag_data = header_data + tag_content
+                yield (header, tag_data)
+
+# TODO:
+
+# fix_model_views.cpp
+
+# mesh
+# - mesh lod deviation - silvermines graves. homecoming 2 knot models. possible oak rotation related bug
+# - vertex media model blocking - move to triangle media?
+# - make sure blocking media for height > 0 is ok
+
+# scen
+# - vitality - test thorougly godhead and stakes vs TFL
+# -- maybe give stakes more vitality?
+# -- look into another way to make the satchel -> large object interaction on knots work
+# - solid vs impassable?
+
+# √ Done 
+# meef
+# ligh
+# amso
+# lpgr
+# unit
+# soun
+# phys
+# prgr
+# .256
+# wind
+# core
+# arti
+# obje
+# text
+# stli
+# proj
+# geom
+# mode
+# meli
+# medi
+# part
+# moov - extracted into files
+# reva - never used in tfl anyway
+
+### Caveats
+# - Water on top of hills will be set to zero height. TFL didn't have media height, it wouldn't really have worked anyway
+# - Scenery vitality is approximated based on velocity values and the damage profile of a dwarf bottle. It might need tweaking. TFL had some randomness that isn't present in Myth 2.
+# - In Force Ten from Stoneheim, the World knot detonators don't support minimum cumulative damage gates, nor the satchel charge can_destroy_large_object flag. this was removed in m2, so the pylons can be destroyed by repeated molotov fire. In TFL you had to place satchels. Same applies to ghol godhead on Sons of Myrgard. Stakes on River of Blood also are also destroyed more easily.
+# - Collection Reference and Mesh global tinting uses a different method in TFL vs M2. We approximate a conversion, but it might need tweaking.
+# - If you have issues with solid scenery interfering with pathfinding, preventing units from getting close, try shrinking the sprite bounding box in the sequence editor.
+# - Some TFL levels added an "invisible observer" this was just a unit that was deleted from the map by scripting. This results in a Casualty in M2. Convert by hand to a real invisible observer and remove the scripting
+# - M2 changed how enemies respond to being attacked in some cases. The main thing this affects is whether melee units will move to attack when hit with a dispersal dream (which is itself marked as a melee attack). This can be seen at the end of Out of the Barrier when alric hits the myrms. In TFL they responded by attacking, but in the conversion they do not. M2 added an additional activation range check when responding to melee attack that prevents them counter-attacking. Rather than adjusting the range across the board, a situational workaround for scripted events could be to move units closer when issuing a dispersal dream attack, or scripting the enemies to attack directly.
+# - A bug in M2 with certain scaled projectiles that are created via detonation projectile groups at position 0-0 or with the "is central" flag is apparent in the dwarven pathfinder signal grenade. After the smoke goes out, the dormant bottle flies up into the sky. The workaround is to set *inertia* on the projectile to 0-0 (dwarf's airstrike bottle (done) <dw02>)
+
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:
-        print(f"Usage: python3 {sys.argv[0]} <local_folder> [<plugin_name> [<plugin_desc]]")
+        print(f"Usage: python3 {sys.argv[0]} <local_folder> [<plugin_name> [<plugin_desc> [<output_dir>]]]")
         sys.exit(1)
     
     local_folder = sys.argv[1]
@@ -74,8 +380,12 @@ if __name__ == "__main__":
     if len(sys.argv) > 3:
         plugin_desc = sys.argv[3]
 
+    output_dir = None
+    if len(sys.argv) > 4:
+        output_dir = sys.argv[4]
+
     try:
-        main(local_folder, plugin_name, plugin_desc)
+        main(local_folder, plugin_name, plugin_desc, output_dir)
     except KeyboardInterrupt:
         sys.exit(130)
     except BrokenPipeError:

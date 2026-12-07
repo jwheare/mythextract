@@ -10,6 +10,7 @@ import mesh_tag
 import myth_collection
 import myth_sound
 import myth_projectile
+import myth_model
 import mons_tag
 import loadtags
 import utils
@@ -18,6 +19,7 @@ import dmap2info
 DEBUG = (os.environ.get('DEBUG') == '1')
 DEAD_TAGS = (os.environ.get('DEAD_TAGS') == '1')
 SKIP_LOCAL = (os.environ.get('SKIP_LOCAL') == '1')
+FOUNDATION = (os.environ.get('FOUNDATION') == '1')
 
 def main(game_directory, tag_type, tag_id, plugin_names):
     """
@@ -38,7 +40,7 @@ def extract_tag(tag_data, extracted_tags, all_tag_data):
     extracted_tags[extracted_header.tag_type][extracted_header.tag_id] = True
     all_tag_data.append(tag_data)
 
-def extract_tags(game_version, tag_type, input_tag_id, tags, data_map, plugin_names):
+def extract_tags(game_version, input_tag_type, input_tag_id, tags, data_map, plugin_names):
     all_tag_data = []
     extracted_tags = {}
     tdg = TagDataGenerator(game_version, tags, data_map, plugin_names)
@@ -46,25 +48,32 @@ def extract_tags(game_version, tag_type, input_tag_id, tags, data_map, plugin_na
     if len(input_tag_id) > 4 and ',' in input_tag_id:
         input_tag_id_list = input_tag_id.split(',')
         if len(plugin_names):
-            output_dir = f'../output/tag2local/{plugin_names[0]}/{tag_type}_{input_tag_id}/local'
+            output_dir = f'../output/tag2local/{plugin_names[0]}/{input_tag_type}_multi/local'
         else:
-            output_dir = f'../output/tag2local/{tag_type}_{input_tag_id}/local'
-        if tag_type in tags:
+            output_dir = f'../output/tag2local/{input_tag_type}_multi/local'
+        if input_tag_type in tags:
             for tag_id in input_tag_id_list:
-                for td in tdg.get_tag_data(tag_type, codec.encode_string(tag_id)):
+                for td in tdg.get_tag_data(input_tag_type, codec.encode_string(tag_id)):
                     extract_tag(td, extracted_tags, all_tag_data)
     elif input_tag_id == 'all':
         if len(plugin_names):
-            output_dir = f'../output/tag2local/{plugin_names[0]}/{tag_type}_all/local'
+            output_dir = f'../output/tag2local/{plugin_names[0]}/{input_tag_type}_all/local'
         else:
-            output_dir = f'../output/tag2local/{tag_type}_all/local'
-        if tag_type in tags:
-            for tag_id, locations in tags[tag_type].items():
+            output_dir = f'../output/tag2local/{input_tag_type}_all/local'
+        if input_tag_type == 'all':
+            for tag_type, type_tags in tags.items():
+                for tag_id, locations in type_tags.items():
+                    (location, header) = locations[-1]
+                    if not len(plugin_names) or location in plugin_names:
+                        for td in tdg.get_tag_data(tag_type, codec.encode_string(tag_id)):
+                            extract_tag(td, extracted_tags, all_tag_data)
+        elif input_tag_type in tags:
+            for tag_id, locations in tags[input_tag_type].items():
                 (location, header) = locations[-1]
                 if not len(plugin_names) or location in plugin_names:
                     for td in tdg.get_tag_data('.256', codec.encode_string('##p#')):
                         extract_tag(td, extracted_tags, all_tag_data)
-                    for td in tdg.get_tag_data(tag_type, codec.encode_string(tag_id)):
+                    for td in tdg.get_tag_data(input_tag_type, codec.encode_string(tag_id)):
                         extract_tag(td, extracted_tags, all_tag_data)
         if DEAD_TAGS:
             dead_tags = {}
@@ -81,19 +90,19 @@ def extract_tags(game_version, tag_type, input_tag_id, tags, data_map, plugin_na
             for dead_tag_type, dead_tag_tags in dead_tags.items():
                 for dead_tag_id, dead_tag_locations in dead_tag_tags.items():
                     (dead_tag_location, dead_tag_header) = dead_tag_locations[-1]
-                    if not len(plugin_names) or dead_tag_location in plugin_names:
+                    if not len(plugin_names) or dead_tag_location in plugin_names or FOUNDATION:
                         print(f'Dead tag {dead_tag_type.upper()}.{dead_tag_id} {dead_tag_header.name}')
 
     else:
         (location, header) = loadtags.lookup_tag_header(
-            tags, tag_type, input_tag_id
+            tags, input_tag_type, input_tag_id
         )
         if not header:
-            print(f'Tag not found: {tag_type.upper()}.{input_tag_id}')
+            print(f'Tag not found: {input_tag_type.upper()}.{input_tag_id}')
             sys.exit(1)
-        output_dir = f'../output/tag2local/{tag_type}.{header.name}/local'
+        output_dir = f'../output/tag2local/{input_tag_type}.{header.name}/local'
 
-        for td in tdg.get_tag_data(tag_type, codec.encode_string(input_tag_id)):
+        for td in tdg.get_tag_data(input_tag_type, codec.encode_string(input_tag_id)):
             all_tag_data.append(td)
 
     if not SKIP_LOCAL:
@@ -155,12 +164,24 @@ class TagDataGenerator:
                 for (tree_loc, tree_header) in tree
             ])
             if tag_header.tag_type == 'mesh':
-                mesh_header = mesh_tag.parse_header(tag_data)
-                yield from self.get_tag_data('stli', mesh_header.difficulty_level_override_string_list_tag)
-                yield from self.get_tag_data('stli', mesh_header.hints_string_list_tag)
+                mesh_header = mesh_tag.parse_header_version(self.game_version, tag_data)
+                if (self.game_version == 2):
+                    yield from self.get_tag_data('stli', mesh_header.hints_string_list_tag)
+                    yield from self.get_tag_data('stli', mesh_header.difficulty_level_override_string_list_tag)
+                    yield from self.get_tag_data('stli', mesh_header.team_names_override_string_list_tag)
+                    yield from self.get_tag_data('.256', mesh_header.win_narration_collection_tag)
+                    yield from self.get_tag_data('.256', mesh_header.loss_narration_collection_tag)
+                    yield from self.get_tag_data('text', mesh_header.win_narration_storyline_tag_tag)
+                    yield from self.get_tag_data('text', mesh_header.loss_narration_storyline_tag)
+                    yield from self.get_tag_data('stli', mesh_header.win_narration_caption_string_list_tag)
+                    yield from self.get_tag_data('stli', mesh_header.loss_narration_caption_string_list_tag)
+                    yield from self.get_tag_data('soun', mesh_header.win_narration_sound_tag)
+                    yield from self.get_tag_data('soun', mesh_header.loss_narration_sound_tag)
+                    yield from self.get_tag_data('conn', mesh_header.connector_tag)
+                elif (self.game_version == 1):
+                    yield from self.get_tag_data('reva', mesh_header.render_variables_tag)
                 yield from self.get_tag_data('stli', mesh_header.map_description_string_list_tag)
                 yield from self.get_tag_data('stli', mesh_header.picture_caption_string_list_tag)
-                yield from self.get_tag_data('stli', mesh_header.team_names_override_string_list_tag)
                 yield from self.get_tag_data('text', mesh_header.pregame_storyline_tag)
                 yield from self.get_tag_data('dmap', mesh_header.landscape_collection_tag)
                 yield from self.get_tag_data('.256', mesh_header.landscape_collection_tag)
@@ -172,7 +193,6 @@ class TagDataGenerator:
                 yield from self.get_tag_data('soun', mesh_header.narration_sound_tag)
                 yield from self.get_tag_data('amso', mesh_header.global_ambient_sound_tag)
                 yield from self.get_tag_data('part', mesh_header.particle_system_tag)
-                yield from self.get_tag_data('conn', mesh_header.connector_tag)
                 yield from self.get_tag_data('medi', mesh_header.media_tag)
 
                 # marker tags
@@ -246,17 +266,19 @@ class TagDataGenerator:
                     yield from self.get_tag_data('proj', proj.fail_projectile_tag, tree)
 
             elif tag_header.tag_type == 'mode':
-                model = myth_tags.parse_model(tag_data)
+                model = myth_model.parse_model(tag_data)
                 yield from self.get_tag_data('geom', model.geometry_tag, tree)
 
             elif tag_header.tag_type == 'geom':
-                model = myth_tags.parse_geom(tag_data)
+                model = myth_model.parse_geom(self.game_version, tag_data)
                 yield from self.get_tag_data('core', model.collection_reference_tag, tree)
 
             elif tag_header.tag_type == 'mons':
                 mons = mons_tag.parse_tag(self.game_version, tag_data)
                 yield from self.get_tag_data('.256', mons.collection_tag, tree)
-                yield from self.get_tag_data('prgr', mons.burning_death_projectile_group_tag, tree)
+                if (self.game_version == 2):
+                    yield from self.get_tag_data('prgr', mons.burning_death_projectile_group_tag, tree)
+                    yield from self.get_tag_data('prgr', mons.initial_artifacts_projectile_group_tag, tree)
                 yield from self.get_tag_data('obje', mons.object_tag, tree)
                 yield from self.get_tag_data('prgr', mons.exploding_projectile_group_tag, tree)
                 yield from self.get_tag_data('prgr', mons.melee_impact_projectile_group_tag, tree)
@@ -271,7 +293,6 @@ class TagDataGenerator:
                 yield from self.get_tag_data('lpgr', mons.local_projectile_group_tag, tree)
                 yield from self.get_tag_data('stli', mons.special_ability_string_list_tag, tree)
                 yield from self.get_tag_data('prgr', mons.exit_projectile_group_tag, tree)
-                yield from self.get_tag_data('prgr', mons.initial_artifacts_projectile_group_tag, tree)
                 for sound in mons.sound_tags:
                     if sound:
                         yield from self.get_tag_data('soun', sound, tree)
@@ -281,14 +302,14 @@ class TagDataGenerator:
                         yield from self.get_tag_data('proj', attack.projectile_tag, tree, f'attack[{attack_i}].projectile_tag')
 
             elif tag_header.tag_type == 'anim':
-                anim = myth_tags.parse_anim(tag_data)
+                anim = myth_model.parse_anim(tag_data)
                 yield from self.get_tag_data('soun', anim.forward_sound_tag, tree)
                 yield from self.get_tag_data('soun', anim.backward_sound_tag, tree)
                 for frame in anim.frames:
                     yield from self.get_tag_data('mode', frame.model_tag, tree)
 
             elif tag_header.tag_type == 'scen':
-                scenery = myth_tags.parse_scenery(tag_data)
+                scenery = myth_tags.parse_scenery(self.game_version, tag_data)
                 yield from self.get_tag_data('core', scenery.collection_reference_tag, tree)
                 yield from self.get_tag_data('obje', scenery.object_tag, tree)
                 yield from self.get_tag_data('proj', scenery.projectile_tag, tree)
@@ -296,7 +317,7 @@ class TagDataGenerator:
                     yield from self.get_tag_data('prgr', scen_prgr, tree)
 
             elif tag_header.tag_type == 'proj':
-                proj = myth_projectile.parse_proj(tag_data)
+                proj = myth_projectile.parse_proj(self.game_version, tag_data)
                 yield from self.get_tag_data('.256', proj.collection_tag, tree)
                 yield from self.get_tag_data('prgr', proj.detonation_projectile_group_tag, tree)
                 yield from self.get_tag_data('proj', proj.contrail_projectile_tag, tree)
@@ -312,20 +333,23 @@ class TagDataGenerator:
                 yield from self.get_tag_data('prgr', proj.target_detonation_projectile_group_tag, tree)
                 yield from self.get_tag_data('geom', proj.geometry_tag, tree)
                 yield from self.get_tag_data('lpgr', proj.local_projectile_group_tag, tree)
-                yield from self.get_tag_data('unit', proj.promotion_unit_tag, tree)
+                if self.game_version == 2:
+                    yield from self.get_tag_data('unit', proj.promotion_unit_tag, tree)
 
             elif tag_header.tag_type == 'arti':
-                artifact = mons_tag.parse_artifact(tag_data, tag_header)
+                artifact = mons_tag.parse_artifact(self.game_version, tag_data)
                 yield from self.get_tag_data('mons', artifact.monster_restriction_tag, tree)
                 yield from self.get_tag_data('.256', artifact.collection_tag, tree)
                 yield from self.get_tag_data('proj', artifact.override_attack.projectile_tag, tree)
                 yield from self.get_tag_data('stli', artifact.special_ability_string_list_tag, tree)
-                yield from self.get_tag_data('mons', artifact.monster_override_tag, tree)
                 for arti_proj in artifact.projectile_tags:
                     yield from self.get_tag_data('proj', arti_proj, tree)
+                if self.game_version == 2:
+                    # TODO override_tag: if OVERRIDES_MONSTER_COLLECTION, this is a unit_tag; otherwise a monster_tag
+                    yield from self.get_tag_data('mons', artifact.override_tag, tree)
 
             elif tag_header.tag_type == '.256':
-                coll_header = myth_collection.parse_collection_header(tag_data, tag_header)
+                coll_header = myth_collection.parse_collection_header(tag_data)
                 sequences = myth_collection.parse_sequences(tag_data, coll_header)
                 for seq in sequences:
                     yield from self.get_tag_data('soun', seq['metadata'].sound_tag_first, tree)
@@ -344,7 +368,7 @@ class TagDataGenerator:
                         if entry:
                             yield from self.get_tag_data('dtex', entry.dtex_id, tree)
 
-            if not len(self.plugin_names) or location in self.plugin_names:
+            if not len(self.plugin_names) or location in self.plugin_names or FOUNDATION:
                 if DEBUG:
                     print(f'{location:<32} {tag_type.upper()}.{tag_header.tag_id:<4} {tag_header.name:<32} {tree_path}{field_info}')
                 yield (tag_header, tag_data)
@@ -352,6 +376,7 @@ class TagDataGenerator:
             if not codec.all_on(tag_id) and not codec.all_off(tag_id):
                 missing_tag = f'{tag_type.upper()}.{codec.decode_string(tag_id):<4}'
                 print(f'{"! MISSING":<32} {missing_tag} {"":<32} {tree_path} > {missing_tag}{field_info}')
+                # breakpoint()
 
 if __name__ == "__main__":
     if len(sys.argv) < 4:
@@ -368,7 +393,7 @@ if __name__ == "__main__":
         plugin_names = sys.argv[4:]
 
     try:
-        main(game_directory, tag_type.lower(), tag_id.lower(), plugin_names)
+        main(game_directory, tag_type.lower(), tag_id, plugin_names)
     except KeyboardInterrupt:
         sys.exit(130)
     except BrokenPipeError:

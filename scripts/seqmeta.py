@@ -36,7 +36,7 @@ def parse_coll_tag(game_version, tags, data_map, coll_id):
     (tag_location, tag_header, tag_data) = loadtags.get_tag_info(
         tags, data_map, '.256', coll_id
     )
-    coll_header = myth_collection.parse_collection_header(tag_data, tag_header)
+    coll_header = myth_collection.parse_collection_header(tag_data)
     sequences = myth_collection.parse_sequences(tag_data, coll_header)
     bitmap_instances = myth_collection.parse_bitmap_instance(tag_data, coll_header)
     shadow_maps = myth_collection.parse_shadow_maps(tag_data, coll_header)
@@ -50,39 +50,37 @@ def parse_coll_tag(game_version, tags, data_map, coll_id):
         for seq_i, (seq_frame, seq_views) in enumerate(sequence['frames']):
             instance_parts = [
                 f'Frame {seq_i:<2}',
-                f'key_x={seq_frame.key_point_x:<2}',
-                f'key_y={seq_frame.key_point_y:<2}',
-                f'key_z={seq_frame.key_point_z:<2}',
-                f'sm_index={seq_frame.shadow_map_index:<3}',
+                f'key [{seq_frame.key_point_x:>2},'
+                f'{seq_frame.key_point_y:>2},'
+                f'{seq_frame.key_point_z:>2}] ',
+                f'shad_idx: {seq_frame.shadow_map_index:<3}',
             ]
             if seq_frame.shadow_map_index > -1 and seq_frame.shadow_map_index < len(shadow_maps):
                 shadow_map = shadow_maps[seq_frame.shadow_map_index]
                 instance_parts += [
-                    f'sm_flags={shadow_map.flags.value:<2}',
-                    f'sm_reg_x={round(shadow_map.reg_point_x, 2):<4}',
-                    f'sm_reg_y={round(shadow_map.reg_point_y, 2):<4}',
-                    f'sm_bm_index={shadow_map.bitmap_index:<3}',
-                    seq_info
+                    f'shad_flags: {shadow_map.flags.value:<2} ',
+                    f'shad_reg [{round(shadow_map.reg_point_x, 2):>4},',
+                    f'{round(shadow_map.reg_point_y, 2):<4}] ',
+                    f'shad_bm_idx: {shadow_map.bitmap_index:<3} ',
+                    f' {seq_info}'
                 ]
             else:
                 instance_parts += [
                     ' ' * 55,
                     seq_info
                 ]
-            print(' '.join(instance_parts))
+            print(''.join(instance_parts))
             for view_i in range(sequence['metadata'].number_of_views):
                 view_idx = seq_views[view_i]
                 if view_idx > -1 and view_idx < len(bitmap_instances):
                     bitmap_instance = bitmap_instances[view_idx]
                     print(
                         f'Frame {seq_i:<2} View {view_i:<2} '
-                        f'bm_flags={bitmap_instance.flags.value:<3} '
-                        f'bm_reg_x={bitmap_instance.reg_point_x:<3} '
-                        f'bm_reg_y={bitmap_instance.reg_point_y:<3} '
-                        f'bm_key_x={bitmap_instance.key_point_x:<3} '
-                        f'bm_key_y={bitmap_instance.key_point_y:<3} '
-                        f'bm_index={bitmap_instance.bitmap_index:<3} '
-                        f"{' ' * 9}",
+                        f'bm_flags: {bitmap_instance.flags.value:<3} '
+                        f'bm_reg [{bitmap_instance.reg_point_x:>3},{bitmap_instance.reg_point_y:<3}] '
+                        f'bm_key [{bitmap_instance.key_point_x:>3},{bitmap_instance.key_point_y:<3}] '
+                        f'bm_index: {bitmap_instance.bitmap_index:<3} '
+                        f'           '
                         f'{seq_info}'
                     )
         print('---')

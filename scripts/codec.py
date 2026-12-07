@@ -2,8 +2,10 @@ from collections import namedtuple
 import copy
 import struct
 import sys
+import enum
 
 WORLD_POINT_SF = 512
+WORLD_POINT_SF_TFL = 1024
 FIXED_SF = 1 << 16 # 65536
 SHORT_FIXED_SF = 1 << 8 # 256
 ANGLE_SF = FIXED_SF / 360
@@ -118,11 +120,10 @@ def make_nt(data_format):
     nt = namedtuple(name, fields)
     return nt
 
-def input_codec(data_format, **values):
+def input_codec(data_format):
     nt = make_nt(data_format)
     cd = codec(data_format)
-    cd_values = nt(**values)
-    return cd(values=cd_values)
+    return lambda **values: cd(values=nt(**values))
 
 def data_size(data_format):
     (name, fmt_string, decoders, encoders, fields) = _data_format(data_format)
@@ -147,6 +148,13 @@ class _ListPacker:
             else:
                 self.items.append(None)
 
+    def resize(self, max_items):
+        if max_items > self.MAX_ITEMS:
+            self.items += (max_items - self.MAX_ITEMS) * [self.EMPTY_VALUE]
+        else:
+            self.items = self.items[:max_items]
+        self.MAX_ITEMS = max_items
+
     def iter_decode(self, start, count, fmt, data):
         end = start + (count * self.item_def_size)
         for (item,) in struct.iter_unpack(fmt, data[start:end]):
@@ -165,8 +173,10 @@ class _ListPacker:
         return len(self.items)
 
     def __getitem__(self, index):
-        # Return the item at the specified index
         return self.items[index]
+
+    def __setitem__(self, index, value):
+        self.items[index] = value
 
     def __repr__(self):
         return f'{self.__class__.__name__}({self.items})'
@@ -184,7 +194,7 @@ class _ListPacker:
                 if self.EMPTY_VALUE:
                     item_data += self.EMPTY_VALUE
                 else:
-                    item_data += self.item_def_size * b'\x00'
+                    item_data += self.item_def_size * b'\0'
         return bytes(item_data)
 
 class _ListCodec:
@@ -234,8 +244,10 @@ class _ListCodec:
         return len(self.items)
 
     def __getitem__(self, index):
-        # Return the item at the specified index
         return self.items[index]
+
+    def __setitem__(self, index, value):
+        self.items[index] = value
 
     def __repr__(self):
         return f'{self.__class__.__name__}({self.items})'
@@ -250,7 +262,7 @@ class _ListCodec:
                 if self.EMPTY_VALUE:
                     item_data += self.EMPTY_VALUE
                 else:
-                    item_data += self.item_def_size * b'\x00'
+                    item_data += self.CODEC._item_def_size * b'\0'
         return bytes(item_data)
 
 
@@ -529,7 +541,7 @@ class Simple:
         return f'{self.__class__.__name__}({str(self)})'
 
     def __format__(self, format_spec):
-        return format(str(self), format_spec)
+        return format(self.decode(), format_spec)
 
     def __hash__(self):
         return hash(self.decode())
@@ -639,6 +651,9 @@ class ShortFixed(Simple):
 class ShortPercent(Simple):
     SF = SHORT_PERCENT_SF
 
+class ShortPercentColor(Simple):
+    SF = SHORT_PERCENT_SF / BYTE_PERCENT_SF
+
 class BytePercent(ShortPercent):
     SF = BYTE_PERCENT_SF
 
@@ -654,6 +669,9 @@ class World(Simple):
 
     def __format__(self, format_spec):
         return format(self.decode(), format_spec)
+
+class WorldTFL(World):
+    SF = WORLD_POINT_SF_TFL
 
 class Time(Simple):
     SF = TIME_SF
@@ -679,7 +697,8 @@ class _Delta:
         self.wrapped = self.TYPE(encoded)
 
     def delta(self):
-        return max(0, self.wrapped.value - 1)
+        delta = self.wrapped.value
+        return (delta - 1) if delta else delta
 
     def lower_bound_field(self, nt):
         if self.LOWER_BOUND:
@@ -800,11 +819,16 @@ WorldPoint2DFmt = ('WorldPoint2D', [
     ('L', 'y', World),
 ])
 
+class ColorFlags(enum.Flag, boundary=enum.CONFORM):
+    REVERSED = enum.auto()
+    GLOWS = enum.auto()
+    UNUSED = enum.auto()
+
 ColorFmt = ('Color', [
-    ('H', 'r', ShortFixed),
-    ('H', 'g', ShortFixed),
-    ('H', 'b', ShortFixed),
-    ('H', 'flags'),
+    ('H', 'r', ShortPercentColor),
+    ('H', 'g', ShortPercentColor),
+    ('H', 'b', ShortPercentColor),
+    ('H', 'flags', ColorFlags),
 ])
 Color = codec(ColorFmt)
 

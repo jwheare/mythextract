@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import enum
 import os
 import struct
 
@@ -13,10 +14,25 @@ IMA_COMPRESSION_RATIO = 4
 
 DEBUG_SOUN = (os.environ.get('DEBUG_SOUN') == '1')
 
+class SoundFlags(enum.Flag):
+    CANNOT_BE_RESTARTED = enum.auto()
+    CAN_OCCUPY_MULTIPLE_CHANNELS = enum.auto()
+    STOPPED_WHEN_SOURCE_DISAPPEARS = enum.auto() # TFL: unused CANNOT_BE_OBSTRUCTED
+    CANNOT_BE_MEDIA_OBSTRUCTED = enum.auto()
+    IS_AMBIENT_BACKGROUND_LOOP = enum.auto()
+    IS_AMBIENT_RANDOM = enum.auto()
+    ALL_PERMUTATIONS_USE_SAME_SUBTITLE = enum.auto()
+
+class Loudness(enum.Enum):
+    QUIET = 0
+    NORMAL = enum.auto()
+    LOUD = enum.auto()
+    NARRATION = enum.auto()
+
 SOUN_HEADER_SIZE = 64
 SoundHeaderFmt = ('SoundHeader', [
-    ('L', 'flags'),
-    ('h', 'loudness'),
+    ('L', 'flags', SoundFlags),
+    ('h', 'loudness', Loudness),
     ('h', 'play_fraction'),
     ('H', 'external_frequency_modifier'),
     ('H', 'pitch_lower_bound'),
@@ -36,9 +52,7 @@ SoundHeaderFmt = ('SoundHeader', [
 ])
 
 def create_sound(subtitle_stli, subtitle_stli_idx):
-    SoundHeader = codec.codec(SoundHeaderFmt)
-    SoundHeaderT = codec.make_nt(SoundHeaderFmt)
-    sound_header_values = SoundHeaderT(
+    return codec.input_codec(SoundHeaderFmt)(
         flags=0,
         loudness=1,
         play_fraction=-1,
@@ -57,40 +71,39 @@ def create_sound(subtitle_stli, subtitle_stli_idx):
         permutations_offset=SOUN_HEADER_SIZE,
         permutations_size=0,
     )
-    sound_header = SoundHeader(values=sound_header_values)
-    return sound_header
 
 PERM_DESC_SIZE = 32
 PermDescFmt = """>
     H H H 26s
 """
+
 PERM_META_SIZE = 32
 PermMetaFmt = ('PermMeta', [
-    ('H', 'm1'),
-    ('H', 'm2'),
-    ('H', 'sample_size'),
-    ('H', 'm3'),
-    ('H', 'num_channels'),
-    ('I', 'sample_rate'),
-    ('H', 'm4'),
-    ('I', 'num_sample_frames'),
-    ('H', 'm5'),
-    ('H', 'm6'),
-    ('H', 'm7'),
-    ('H', 'm8'),
-    ('H', 'm9'),
-    ('H', 'm10'),
+    ('L', 'flags'),
+
+    ('h', 'logical_bits_per_sample'),
+    ('h', 'physical_bytes_per_sample_minus_one'),
+    ('h', 'channels'),
+    ('2x', None), # runtime: M2 length_in_ticks
+
+    ('l', 'sample_rate', codec.Fixed),
+    ('l', 'number_of_samples'),
+
+    ('4x', None), # unused: TFL: loop_start
+    ('4x', None), # unused: TFL: loop_end
+
+    ('4x', None), # runtime: samples
 ])
 
 MAX_AMSO_SOUN = 6
 AmsoFmt = ('Amso', [
     ('L', 'flags'),
-    ('h', 'inner_radius'),
-    ('h', 'outer_radius'),
+    ('h', 'inner_radius', codec.World),
+    ('h', 'outer_radius', codec.World),
     ('h', 'period_lower_bound'),
     ('h', 'period_delta'),
     ('24s', 'sound_tags', codec.list_pack("AmsoSoundTags", MAX_AMSO_SOUN, ">4s")),
-    ('h', 'random_sound_radius'),
+    ('h', 'random_sound_radius'), # m2 only
     ('10x', None),
     ('12s', 'sound_indexes', codec.list_pack("AmsoSoundIndexes", MAX_AMSO_SOUN, ">h")),
     ('h', 'phase'),
@@ -99,6 +112,30 @@ AmsoFmt = ('Amso', [
 
 def parse_soun_header(data):
     return myth_headers.parse_tag(SoundHeaderFmt, data)
+
+def tfl2sb_soun(tfl_header, tag_content):
+    # 1. Parse TFL content
+    tfl_tag_data = tfl_header.value + tag_content
+    tfl_soun = parse_soun_header(tfl_tag_data)
+
+
+    # Remap TFLs win/loss screen music tag ids
+    if tfl_header.tag_id == 'scwi':
+        sb_tag_id = b'muws'
+    elif tfl_header.tag_id == 'sclo':
+        sb_tag_id = b'muls'
+    else:
+        sb_tag_id = tfl_header.tag_id.value
+
+    # 2. Same definition structure, just need to replace a flag that changed
+    sb_soun = tfl_soun._replace_raw(
+        flags=tfl_soun.flags & ~SoundFlags.STOPPED_WHEN_SOURCE_DISAPPEARS
+    )
+    sb_full_content = sb_soun.value + tag_content[codec.data_size(SoundHeaderFmt):]
+
+    # 3. Make new SB headers
+    sb_header = myth_headers.tfl2sb(tfl_header._replace(tag_id=sb_tag_id), sb_full_content)
+    return (sb_header, sb_full_content)
 
 def parse_soun_tag(data):
     header = myth_headers.parse_header(data)
@@ -131,22 +168,22 @@ def parse_soun_tag(data):
         permutation_end, soun_header.permutation_count,
         PermMetaFmt, data
     )):
-        permutation_sound_length = p_meta.num_sample_frames * IMA4_BYTES_PER_FRAME
+        permutation_sound_length = p_meta.number_of_samples * IMA4_BYTES_PER_FRAME
         permutation_sound_end = sound_data_offset + permutation_sound_length
         
-        if p_meta.num_channels:
+        if p_meta.channels:
             perm_sound_data = sound_data[sound_data_offset:permutation_sound_end]
             duration = (
-                (IMA_COMPRESSION_RATIO * p_meta.sample_size * p_meta.num_sample_frames) /
-                (p_meta.num_channels * p_meta.sample_rate)
+                (IMA_COMPRESSION_RATIO * p_meta.logical_bits_per_sample * p_meta.number_of_samples) /
+                (p_meta.channels * p_meta.sample_rate)
             )
 
             permutation = {
                 'desc': p_descs[i],
-                'num_channels': p_meta.num_channels,
-                'sample_size': p_meta.sample_size,
+                'channels': p_meta.channels,
+                'logical_bits_per_sample': p_meta.logical_bits_per_sample,
                 'sample_rate': p_meta.sample_rate,
-                'num_sample_frames': p_meta.num_sample_frames,
+                'number_of_samples': p_meta.number_of_samples,
                 'size': permutation_sound_length,
                 'duration': duration,
                 'sound_data': perm_sound_data
@@ -154,7 +191,7 @@ def parse_soun_tag(data):
             permutations.append(permutation)
 
         sound_data_offset = permutation_sound_end
-        total_sample_frames = total_sample_frames + p_meta.num_sample_frames
+        total_sample_frames = total_sample_frames + p_meta.number_of_samples
 
     debug_soun(header, soun_header, permutations, sound_data)
 
@@ -173,7 +210,7 @@ TDSZ: {header.tag_data_size}
 SDSZ: {len(sound_data)}
 Vers: [{header.signature}]
 ----
-flag: {soun_header.flags}
+flag: {soun_header.flags} {soun_header.flags.value}
 loud: {soun_header.loudness}
   pf: {soun_header.play_fraction}
  efm: {soun_header.external_frequency_modifier}
@@ -214,10 +251,12 @@ PSIZ: {soun_header.permutations_size}"""
         perm_rem_s = round(perm_s % 60, 3)
 
         print(f"""[{p['desc']}]
-  channels: {p['num_channels']}
- samp_size: {p['sample_size']}
+     flags: {p['flags']}
+ logi_bits: {p['logical_bits_per_sample']}
+ phys_by-1: {p['physical_bytes_per_sample_minus_one']}
+  channels: {p['channels']}
  samp_rate: {p['sample_rate']}
-samp_frame: {p['num_sample_frames']}
+samp_frame: {p['number_of_samples']}
 [soun_len]: {p['size']}
 [soun_dur]: {perm_s}s / {perm_m}m{perm_rem_s}s
   -----"""
@@ -236,7 +275,7 @@ def generate_aifc(perm):
     block_size = 0
     comm_data = struct.pack(
         ">h L h 10s 4s 8p", 
-        perm['num_channels'], perm['num_sample_frames'], perm['sample_size'], SAMPLE_RATE_80_FLOAT_22050,
+        perm['channels'], perm['number_of_samples'], perm['logical_bits_per_sample'], SAMPLE_RATE_80_FLOAT_22050,
         b'ima4', b'IMA 4:1'
     )
     comm_length = len(comm_data)

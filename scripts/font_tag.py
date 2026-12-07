@@ -35,10 +35,10 @@ FontHeaderFmt = ('FontHeader', [
 
 def make_font_header(**kwargs):
     kwargs['font_data_offset'] = codec.data_size(FontHeaderFmt)
-    return codec.input_codec(FontHeaderFmt, **kwargs)
+    return codec.input_codec(FontHeaderFmt)(**kwargs)
 
 def make_font_glyph(**kwargs):
-    return codec.input_codec(FontGlyphFmt, **kwargs)
+    return codec.input_codec(FontGlyphFmt)(**kwargs)
 
 def parse_font_tag(data, text):
     font_header = myth_headers.parse_tag(FontHeaderFmt, data)

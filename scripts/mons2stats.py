@@ -49,17 +49,25 @@ def print_mons_stats(game_version, tags, data_map, mons_id):
 def get_mons_dict(game_version, tags, data_map, mons_header, mons_data, mons_loc):
     mons = mons_tag.parse_tag(game_version, mons_data)
 
-    obje_data = loadtags.get_tag_data(
-        tags, data_map, 'obje', codec.decode_string(mons.object_tag)
-    )
-    obje_tag = mons_tag.parse_obje(obje_data)
+    if game_version == 1:
+        modifiers = mons.effect_modifiers
+        min_vitality = mons.maximum_vitality
+        max_vitality = mons.maximum_vitality
+    else:
+        obje_data = loadtags.get_tag_data(
+            tags, data_map, 'obje', codec.decode_string(mons.object_tag)
+        )
+        obje_tag = myth_object.parse_obje(game_version, obje_data)
+        modifiers = obje_tag.effect_modifiers
+        min_vitality = obje_tag.vitality_lower_bound
+        max_vitality = obje_tag.vitality_delta.upper_bound(obje_tag)
 
     (spellings, _) = mons_tag.get_spellings(tags, data_map, mons, mons_header)
 
     can_block = mons.sequence_indexes[5] > -1
     heal_kills = mons.healing_fraction == 0
 
-    (attacks, special_heals) = process_attacks(mons, tags, data_map)
+    (attacks, special_heals) = process_attacks(game_version, mons, tags, data_map)
 
     return {
         'spellings': spellings,
@@ -70,14 +78,14 @@ def get_mons_dict(game_version, tags, data_map, mons_header, mons_data, mons_loc
         'movement_modifiers': mons.movement_modifiers._asdict(),
         'turning_speed': mons.turning_speed,
         'flavour_stli': codec.decode_string_none(mons.flavor_string_list_tag),
-        'modifiers': obje_tag.effect_modifiers,
+        'modifiers': modifiers,
         'attacks': attacks,
         'can_block': can_block,
         'heal_kills': heal_kills,
         'stone': mons_tag.MonsFlag.TURNS_TO_STONE_WHEN_KILLED in mons.flags,
         'experience_proportional_to_damage': mons_tag.MonsFlag.EXPERIENCE_PROPORTIONAL_TO_DAMAGE in mons.flags,
-        'min_vitality': obje_tag.vitality_lower_bound,
-        'max_vitality': obje_tag.vitality_delta.upper_bound(obje_tag),
+        'min_vitality': min_vitality,
+        'max_vitality': max_vitality,
         'special_heals': special_heals,
         'healing_fraction': mons.healing_fraction,
         'flinch_system_shock': mons.flinch_system_shock,
@@ -88,7 +96,7 @@ def get_mons_dict(game_version, tags, data_map, mons_header, mons_data, mons_loc
         'berserk_vitality': mons.berserk_vitality,
     }
 
-def process_attacks(mons, tags, data_map):
+def process_attacks(game_version, mons, tags, data_map):
     attacks = []
     vet_max = mons_tag.vet_max(mons)
 
@@ -105,7 +113,7 @@ def process_attacks(mons, tags, data_map):
                     ex_prgr_proj.projectile_tag
                 )
             )
-            ex_proj = myth_projectile.parse_proj(ex_proj_data)
+            ex_proj = myth_projectile.parse_proj(game_version, ex_proj_data)
             ex_dmg = ex_proj.damage.damage_delta.upper_bound(ex_proj.damage)
             prop_velocity = myth_projectile.DamageFlags. PROPORTIONAL_TO_VELOCITY in ex_proj.damage.flags
             if ex_dmg > 2 and not prop_velocity:
@@ -148,7 +156,7 @@ def process_attacks(mons, tags, data_map):
             )
 
             if not proj_data:
-                if mons_tag.AttackFlag.USES_CARRIED_PROJECTLE in attack.flags:
+                if mons_tag.AttackFlag.USES_CARRIED_PROJECTILE in attack.flags:
                     attacks.append({
                         'name': 'throw',
                         'throw': True,
@@ -178,7 +186,7 @@ def process_attacks(mons, tags, data_map):
                     })
                 continue
 
-            proj = myth_projectile.parse_proj(proj_data)
+            proj = myth_projectile.parse_proj(game_version, proj_data)
             ammo = mons.initial_ammunition_lower_bound if mons_tag.AttackFlag.USES_AMMUNITION in attack.flags else False
             if proj.damage.type == myth_projectile.DamageType.HEALING:
                 if mons_tag.AttackFlag.IS_SPECIAL_ABILITY in attack.flags:

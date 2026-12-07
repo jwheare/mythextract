@@ -104,7 +104,7 @@ def convert_level(game_version, tags, data_map, mesh_id):
         ]:
             if tag_data:
                 tag_header = myth_headers.parse_header(tag_data)
-                tag_content = convert_formatting(tag_data[myth_headers.TAG_HEADER_SIZE:])
+                tag_content = myth_headers.tfl2sb_text_format(tag_data[myth_headers.TAG_HEADER_SIZE:])
 
                 # Replace with TFL port tag ids
                 new_tag_header = tag_header._replace(
@@ -112,7 +112,8 @@ def convert_level(game_version, tags, data_map, mesh_id):
                     name=codec.encode_string(tag_values[1])
                 )
 
-                sb_tag_data = myth_headers.tfl2sb(new_tag_header, tag_content)
+                sb_header = myth_headers.tfl2sb(new_tag_header, tag_content)
+                sb_tag_data = sb_header.value + tag_content
 
                 file_path = (output_path / f'{utils.local_folder(new_tag_header)}/{new_tag_header.name}')
                 pathlib.Path(file_path.parent).mkdir(parents=True, exist_ok=True)
@@ -121,9 +122,6 @@ def convert_level(game_version, tags, data_map, mesh_id):
                     tag_file.write(sb_tag_data)
 
                 print(f"Tag converted. Output saved to {file_path}")
-
-def convert_formatting(text_data):
-    return text_data.replace(b'\\', b'|')
 
 def prompt(prompt_path):
     # return True

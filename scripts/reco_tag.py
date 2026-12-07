@@ -985,7 +985,9 @@ def parse_timeline(
     game_time = game_param.time_limit/30/60
     planning_ticks = game_param.pregame_time_limit
 
-    locations = mesh_tag.netgame_locations(mesh_header, game_type_choice, palette, tags, data_map)
+    locations = mesh_tag.netgame_locations(
+        game_version, mesh_header, game_type_choice, palette, tags, data_map
+    )
 
     # Set up teams
     (
@@ -1024,7 +1026,7 @@ def parse_timeline(
         'difficulty': mesh_tag.difficulty(game_param.difficulty_level),
         'host': None,
         'locations': locations,
-        'dimensions': list(mesh_tag.mesh_dimensions(mesh_header)),
+        'dimensions': list(mesh_tag.mesh_dimensions(game_version, mesh_header)),
         'stats': {}
     }
     metaserver_player_stats = {}
@@ -1318,7 +1320,9 @@ def parse_timeline(
                             position = [wp.x, wp.y]
                             if not pt:
                                 last_positions[player_id] = (
-                                    command_header.time, mesh_tag.normalise_position(mesh_header, position)
+                                    command_header.time, mesh_tag.normalise_position(
+                                            game_version, mesh_header, position
+                                        )
                                 )
                             movement_data.append({
                                 "header": command_header,
@@ -1332,6 +1336,7 @@ def parse_timeline(
                             })
                 if command_header.time > planning_ticks:
                     cmd = log_command(
+                        game_version,
                         mesh_header, players, observers, player_id, monsters, game_type_units,
                         computer_markers, computer_monsters, trades,
                         command_header, command_data, position, self_heal_kill_dmg, pt, planning_ticks
@@ -1812,7 +1817,7 @@ def parse_movement(pt, command_header, command_data, monsters, game_type_units, 
     return movement_command, command_monsters, waypoints, centerpoint
 
 def log_command(
-    mesh_header, players, observers, player_id, monsters, game_type_units,
+    game_version, mesh_header, players, observers, player_id, monsters, game_type_units,
     computer_markers, computer_monsters, trades,
     command_header, command_data, position, self_heal_kill_dmg, pt, planning_ticks=0
 ):
@@ -1934,7 +1939,9 @@ def log_command(
                 ] = count
         extra_data['targets'] = expanded_target_monsters
     if position:
-        extra_data['position'] = mesh_tag.normalise_position(mesh_header, position)
+        extra_data['position'] = mesh_tag.normalise_position(
+            game_version, mesh_header, position
+        )
     return {
         'time': command_header.time - planning_ticks,
         'player': player_id,

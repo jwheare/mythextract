@@ -40,7 +40,7 @@ def print_mons_tag(game_version, tags, data_map, mons_id):
     (location, tag_header) = locations[-1]
     print(mons_id, tag_header.name)
     print(location)
-    print_tag(game_version, mons_id, tag_header, mons, tags, data_map)
+    print_tag(game_version, mons_id, tag_header, mons, tags, data_map, location)
 
 def print_mons_debug(game_version, tags, data_map):
     for mons_id, mons_headers in tags['mons'].items():
@@ -62,10 +62,10 @@ def coll_sequences(tags, data_map, coll_tag):
     collection = codec.decode_string(coll_tag)
     (location, header, data) = loadtags.get_tag_info(tags, data_map, '.256', collection)
     if data:
-        coll_header = myth_collection.parse_collection_header(data, header)
+        coll_header = myth_collection.parse_collection_header(data)
         return myth_collection.parse_sequences(data, coll_header)
 
-def print_tag(game_version, mons_id, tag_header, mons, tags=None, data_map=None):
+def print_tag(game_version, mons_id, tag_header, mons, tags=None, data_map=None, location=None):
     for i, (f, val) in enumerate(mons._asdict().items()):
         if f == 'attacks':
             for attack_i in range(mons.number_of_attacks):
@@ -79,8 +79,10 @@ def print_tag(game_version, mons_id, tag_header, mons, tags=None, data_map=None)
                         if a_f == 'sequences':
                             for seq_i, seq in enumerate(a_v):
                                 print(f'{f:<42} [{attack_i}]: {a_f}[{seq_i}]: {seq}')
+                                # print(f'{mons_id} {f:<42} [{attack_i}]: {a_f}[{seq_i}]: {seq} {location}')
                         else:
-                            print(f'{f:<42} [{attack_i}]: {a_f}: {a_v}')
+                            print(f'{f:<42} [{attack_i}]: {a_f:<32}: {utils.val_repr(a_v, attack)}')
+                            # print(f'{mons_id} {tag_header.name:<32} {f:<42} [{attack_i}]: {a_f}: {a_v} {location}')
         elif f == 'terrain_costs':
             passability = mons_tag.terrain_passability(mons)
             print(f'{"terrain":<42} | terrain_costs | movement_modifiers | real_passability')
@@ -101,6 +103,7 @@ def print_tag(game_version, mons_id, tag_header, mons, tags=None, data_map=None)
                 if use_extended:
                     for k, v in mons_tag.extended_flags(mons).items():
                         print(f'{k:<42} {v}')
+                        # print(f'{mons_id} {k:<42} {v} {tag_header.name:<32} {location}')
                 print("-" * 84)
         elif f == 'movement_modifiers':
             pass
@@ -114,17 +117,21 @@ def print_tag(game_version, mons_id, tag_header, mons, tags=None, data_map=None)
             sequences = coll_sequences(tags, data_map, mons.collection_tag)
             for seq, idx in enumerate(val):
                 print(f'{f:<42} [{seq:>2}]: {mons_tag.sequence_name(seq):<16} {idx:>3} ', end='')
+                # print(f'{mons_id} {location} {tag_header.name:<32} {f:<42} [{seq:>2}]: {mons_tag.sequence_name(seq):<16} {idx:>3} ', end='')
                 if not sequences:
                     print(f'<missing collection>')
                 else:
                     sequence = None
-                    if idx > -1:
+                    if idx > len(sequences) - 1:
+                        print(idx)
+                    elif idx > -1:
                         sequence = sequences[idx]
                         print(f'{sequence['name']}')
                     else:
                         print()
         else:
             print(f'{f:<42} {utils.val_repr(val, mons)}')
+            # print(f'{mons_id} {tag_header.name:<32} {f:<42} {utils.val_repr(val, mons)} [{location}]')
             if f == 'attack_frequency_delta':
                 post_delta = max(val.decode(), val.lower_bound_field(mons))
                 post_lower = min(val.lower_bound_field(mons), val.decode())
