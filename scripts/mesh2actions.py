@@ -81,8 +81,8 @@ def print_actions(actions, tag_header, action_templates, plugin_names):
             id_prefix = f'[{action_id}] '
         else:
             id_prefix = '        '
-        # tag_prefix = f'{tag_header.tag_type}={tag_header.tag_id} {tag_header.name} '
         tag_prefix = ''
+        # tag_prefix = f'{tag_header.tag_type}={tag_header.tag_id} {tag_header.name} '
         line = f'{id_prefix}{indent_space}{prefix}{act['name']}'
         if mesh_tag.ActionFlag.INITIALLY_ACTIVE in act['flags']:
             print(f'{tag_prefix}\x1b[1m{line}\x1b[0m')

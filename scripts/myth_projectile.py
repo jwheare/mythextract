@@ -7,6 +7,7 @@ import codec
 import myth_headers
 import myth_object
 import utils
+import tag2info
 
 DEBUG_PROJ = (os.environ.get('DEBUG_PROJ') == '1')
 
@@ -203,6 +204,20 @@ class ProjFlags(enum.Flag):
     MARKS_TARGET_AS_HAVING_BEEN_CHOSEN = enum.auto()
     DETONATES_IMMEDIATELY = enum.auto()
 
+class ProjClass(enum.Enum):
+    NONE = -1
+    UNKNOWN = 0
+    HEAD = enum.auto()
+    ARM = enum.auto()
+    LEG = enum.auto()
+    TORSO = enum.auto()
+    BLOODY_CHUNK = enum.auto()
+    LETHAL_OBJECT = enum.auto()
+    NONLETHAL_OBJECT = enum.auto()
+    EXPLOSIVE_OBJECT = enum.auto()
+    POTENTIALLY_EXPLOSIVE_OBJECT = enum.auto()
+    ITEM = enum.auto()
+
 ProjFmt = ('Proj', [
     ('L', 'flags', ProjFlags),
     ('4s', 'collection_tag'),
@@ -224,7 +239,7 @@ ProjFmt = ('Proj', [
     ('H', 'detonation_frequency', codec.ShortPercent),
     ('H', 'media_detonation_frequency', codec.ShortPercent),
     ('H', 'detonation_velocity', codec.World),
-    ('H', 'projectile_class'),
+    ('h', 'projectile_class', ProjClass),
     ('4s', 'lightning_tag'),
     ('4x', None),
     ('4s', 'flight_sound_tag'),
@@ -279,7 +294,7 @@ ProjFmtTFL = ('ProjTFL', [
     ('H', 'detonation_frequency', codec.ShortPercent),
     ('H', 'media_detonation_frequency', codec.ShortPercent),
     ('H', 'detonation_velocity', codec.World),
-    ('H', 'projectile_class'),
+    ('h', 'projectile_class', ProjClass),
     ('4s', 'lightning_tag'),
     ('h', 'sound_pitch_lower_bound', codec.ShortPercent),
     ('h', 'sound_pitch_delta', codec.short_percent_delta('sound_pitch_lower_bound')),
@@ -435,7 +450,7 @@ def tfl2sb_proj(tfl_header, tag_content, tag_map, coll_map):
         detonation_frequency=tfl_proj.detonation_frequency.value,
         media_detonation_frequency=tfl_proj.media_detonation_frequency.value,
         detonation_velocity=tfl_proj.detonation_velocity.value,
-        projectile_class=tfl_proj.projectile_class,
+        projectile_class=tfl_proj.projectile_class.value,
         lightning_tag=tfl_proj.lightning_tag,
 
         flight_sound_tag=tfl_proj.flight_sound_tag,
@@ -481,6 +496,19 @@ def tfl2sb_proj(tfl_header, tag_content, tag_map, coll_map):
 
 def parse_proj(game_version, data):
     return myth_headers.parse_tag(ProjFmtTFL if game_version == 1 else ProjFmt, data)
+
+def print_proj(tag_header, proj, prefix=''):
+    print(f'{" "*len(prefix)}{"field":<42} value')
+    print(f'{"-"*len(prefix)}{"-"*42     }-{"-"*16}')
+    # print(f'{" "*len(prefix)}tag  {"name":<32} {"field":<42} value')
+    # print(f'{"-"*len(prefix)}-----{"-"*32    }-{"-"*42     }-{"-"*16}')
+    for (f, val) in proj._asdict().items():
+        if f == 'damage':
+            for (df, dval) in val._asdict().items():
+                print(f'{prefix}damage: {df:<34} {utils.val_repr(dval, val)}')
+        else:
+            print(f'{prefix}{f:<42} {utils.val_repr(val, proj)}')
+            # print(f'{prefix}{tag_header.tag_id} {tag_header.name:<32} {f:<42} {utils.val_repr(val, tag_obj)}')
 
 def tfl2sb_lightning(tfl_header, tag_content):
     sb_header = myth_headers.tfl2sb(tfl_header, tag_content)

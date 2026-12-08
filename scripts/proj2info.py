@@ -50,7 +50,7 @@ def parse_tag(game_version, tags, data_map, tag_id):
     print('-'*16)
 
     proj = myth_projectile.parse_proj(game_version, tag_data)
-    tag2info.print_tag_obj(tag_header, proj)
+    myth_projectile.print_proj(tag_header, proj)
 
     flight_seq = myth_collection.sequence(
         tags, data_map, proj.collection_tag, proj.flight_sequence
@@ -90,8 +90,8 @@ def parse_tag(game_version, tags, data_map, tag_id):
     det_proj_inertia = False
     if det_prgr_tag_data:
         (det_prgr, det_proj_list) = myth_projectile.parse_prgr(det_prgr_tag_data)
-        print('Detonation:')
-        tag2info.print_tag_obj(det_prgr_header, det_prgr)
+        print(f'Detonation: {proj.detonation_projectile_group_tag}')
+        tag2info.print_tag_obj(det_prgr_header, det_prgr, 'det group:  ')
         for i, det_proj in enumerate(det_proj_list):
             if det_proj.position_lower_bound == 0 and det_proj.position_delta == 0:
                 det_proj_zero_pos = True
@@ -103,7 +103,7 @@ def parse_tag(game_version, tags, data_map, tag_id):
                 det_proj_proj = myth_projectile.parse_proj(game_version, det_proj_tag_data)
                 if det_proj_proj.inertia_delta.upper_bound(det_proj_proj) > 0:
                     det_proj_inertia = True
-            tag2info.print_tag_obj(det_prgr_header, det_proj, f'{i} ')
+            tag2info.print_tag_obj(det_prgr_header, det_proj, f'det group {i} ')
     det_has_velocity = proj.detonation_velocity > 0
 
     if (
@@ -122,17 +122,17 @@ def parse_tag(game_version, tags, data_map, tag_id):
     (prom_proj_location, prom_proj_header, prom_proj_tag_data) = loadtags.get_tag_info(tags, data_map, 'proj', prom_proj_tag)
     if prom_proj_tag_data:
         prom_proj = myth_projectile.parse_proj(game_version, prom_proj_tag_data)
-        print('Promotion:')
-        tag2info.print_tag_obj(prom_proj_header, prom_proj)
+        print(f'Promotion: {proj.promoted_projectile_tag}')
+        myth_projectile.print_proj(prom_proj_header, prom_proj, 'prom: ')
 
     prom_prgr_tag = codec.decode_string(proj.promotion_projectile_group_tag)
     (prom_prgr_location, prom_prgr_header, prom_prgr_tag_data) = loadtags.get_tag_info(tags, data_map, 'prgr', prom_prgr_tag)
     if prom_prgr_tag_data:
         (prom_prgr, prom_proj_list) = myth_projectile.parse_prgr(prom_prgr_tag_data)
-        print('Promotion group:')
-        tag2info.print_tag_obj(prom_prgr_header, prom_prgr)
+        print(f'Promotion group: {proj.promotion_projectile_group_tag}')
+        tag2info.print_tag_obj(prom_prgr_header, prom_prgr, 'promgr:  ')
         for i, prom_proj in enumerate(prom_proj_list):
-            tag2info.print_tag_obj(prom_prgr_header, prom_proj, f'{i} ')
+            tag2info.print_tag_obj(prom_prgr_header, prom_proj, f'promgr {i} ')
 
 
 # finding all symmetrical projectiles with a detonation projectile group that contains a projectile with either position 0 to 0 or the Is Central flag checked (and has inertia?)

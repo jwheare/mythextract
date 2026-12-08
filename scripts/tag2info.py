@@ -30,8 +30,10 @@ def main(input_file):
         raise ValueError(f"Error processing binary data: {e}")
 
 def print_tag_obj(tag_header, tag_obj, prefix=''):
-    print(f'tag  {"name":<32} {"field":<42} value')
-    print(f'-----{"-"*32    }-{"-"*42     }-{"-"*16}')
+    print(f'{" "*len(prefix)}{"field":<42} value')
+    print(f'{"-"*len(prefix)}{"-"*42     }-{"-"*16}')
+    # print(f'{" "*len(prefix)}tag  {"name":<32} {"field":<42} value')
+    # print(f'{"-"*len(prefix)}-----{"-"*32    }-{"-"*42     }-{"-"*16}')
     for i, (f, val) in enumerate(tag_obj._asdict().items()):
         # decoder = tag_obj._decoders[i]
         # dec = ''
@@ -39,7 +41,8 @@ def print_tag_obj(tag_header, tag_obj, prefix=''):
         #     dec = decoder.__name__
         # elif decoder:
         #     dec = str(decoder)
-        print(f'{prefix}{tag_header.tag_id} {tag_header.name:<32} {f:<42} {utils.val_repr(val, tag_obj)}')
+        print(f'{prefix}{f:<42} {utils.val_repr(val, tag_obj)}')
+        # print(f'{prefix}{tag_header.tag_id} {tag_header.name:<32} {f:<42} {utils.val_repr(val, tag_obj)}')
 
 def print_tag_info(tag_data):
     tag_header = myth_headers.parse_header(tag_data)
@@ -94,7 +97,9 @@ def print_tag_info(tag_data):
         case 'scen':
             print_tag_obj(tag_header, myth_tags.parse_scenery(game_version, tag_data))
         case 'proj':
-            print_tag_obj(tag_header, myth_projectile.parse_proj(game_version, tag_data))
+            proj = myth_projectile.parse_proj(game_version, tag_data)
+            myth_projectile.print_proj(tag_header, proj)
+            # print_tag_obj(tag_header, proj)
         case 'arti':
             print_tag_obj(tag_header, mons_tag.parse_artifact(game_version, tag_data))
         case '.256':

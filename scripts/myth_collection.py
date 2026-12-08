@@ -373,7 +373,7 @@ def sequence(tags, data_map, collection_tag, sequence_index):
         return
     coll_head = parse_collection_header(coll_data)
     seqs = parse_sequences(coll_data, coll_head)
-    if sequence_index > len(seqs) - 1:
+    if sequence_index < 0 or sequence_index > len(seqs) - 1:
         return
     return seqs[sequence_index]
 
