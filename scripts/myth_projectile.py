@@ -167,7 +167,7 @@ ProjDmgFmt = ('ProjDmg', [
     ('h', 'radius_lower_bound', codec.World),
     ('h', 'radius_delta', codec.world_delta('radius_lower_bound')),
     ('h', 'rate_of_expansion', codec.World),
-    ('h', 'damage_to_velocity', codec.World),
+    ('h', 'damage_to_velocity', codec.ShortFixed),
 ])
 
 class ProjFlags(enum.Flag):
@@ -406,13 +406,17 @@ def tfl2sb_proj(tfl_header, tag_content, tag_map, coll_map):
     tfl_damage = tfl_proj.damage
     if tfl_damage.type == DamageType.HOLDING:
         # Hold time was hard-coded in TFL, in M2 it's set from the damage value
-        sb_damage = tfl_damage._replace_raw(
-            damage_lower_bound=codec.ShortFixed(int((48+5) * codec.SHORT_FIXED_SF)),
-            damage_delta=codec.short_fixed_delta('damage_lower_bound')(0),
+        sb_damage = tfl_damage._replace(
+            damage_lower_bound=int((48+5) * codec.SHORT_FIXED_SF),
+            damage_delta=0,
         )
     else:
         sb_damage = tfl_damage
 
+    # 2d. Divide damage_to_velocity by two, it affects world distances
+    damage = sb_damage._replace(
+        damage_to_velocity=int(tfl_damage.damage_to_velocity.value / 2)
+    )
 
     # if utils.maybe_map(tfl_proj.collection_tag, coll_map) != tfl_proj.collection_tag:
     #     print('SWAPMAP PROJ', tfl_proj.collection_tag, utils.maybe_map(tfl_proj.collection_tag, coll_map))
@@ -470,7 +474,7 @@ def tfl2sb_proj(tfl_header, tag_content, tag_map, coll_map):
         maximum_safe_acceleration=tfl_proj.maximum_safe_acceleration.value,
         acceleration_detonation_fraction=tfl_proj.acceleration_detonation_fraction.value,
         use_accel=True,
-        damage=sb_damage.value,
+        damage=damage.value,
         artifact_tag=tfl_proj.artifact_tag,
         target_detonation_projectile_group_tag=tfl_proj.target_detonation_projectile_group_tag,
         geometry_tag=tfl_proj.geometry_tag,
@@ -512,13 +516,22 @@ def print_proj(tag_header, proj, prefix=''):
 
 def tfl2sb_lightning(tfl_header, tag_content):
     sb_header = myth_headers.tfl2sb(tfl_header, tag_content)
-    lightning = myth_headers.parse_tag_content(LightningFmt, tag_content)
-    flags = lightning.flags | LightningFlags.HAS_TFL_COLLISION_RADIUS
-    lightning = lightning._replace_raw(
-        flags=flags,
-        fade_duration=codec.Time(16) # 16 ticks. magic hack fix for tfl lightning
+    tfl_lightning = myth_headers.parse_tag_content(LightningFmt, tag_content)
+
+    # Add TFL radius flag
+    flags = tfl_lightning.flags | LightningFlags.HAS_TFL_COLLISION_RADIUS
+
+    # Divide damage_to_velocity by two, it affects world distances
+    tfl_damage = tfl_lightning.damage
+    damage = tfl_damage._replace(
+        damage_to_velocity=int(tfl_damage.damage_to_velocity.value / 2)
     )
-    sb_full_content = lightning.value
+    sb_lightning = tfl_lightning._replace(
+        flags=flags.value,
+        damage=damage.value,
+        fade_duration=16 # 16 ticks. magic hack fix for tfl lightning
+    )
+    sb_full_content = sb_lightning.value
     return (sb_header, sb_full_content)
 
 def parse_lightning(data):
