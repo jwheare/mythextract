@@ -94,51 +94,54 @@ DEFAULT_OBJE = ObjeTagI(
     scale_delta=0,
     minimum_damage=0,
 )
+ZERO_OBJE = DEFAULT_OBJE._replace(
+    effect_modifiers=EFFECT_ZERO.value
+)
 
 PROJ_PRESETS = {
     # basic projectile / baob:basic object (also ball:ball) (proj: most)
-    b'bapr': (b'basic projectile', DEFAULT_OBJE),
+    b'bapr': (b'basic projectile', ZERO_OBJE),
     # small projectile (proj: various body parts)
-    b'smpr': (b'small projectile', DEFAULT_OBJE._replace(
+    b'smpr': (b'small projectile', ZERO_OBJE._replace(
         scale_lower_bound=229, # 0.895-1.098
         scale_delta=53
     )),
 
     # basic vapor / bava:basic vapor (also impa:impact) (proj)
-    b'bava': (b'basic vapor', DEFAULT_OBJE._replace(
+    b'bava': (b'basic vapor', ZERO_OBJE._replace(
         gravity=0,
         elasticity=0,
     )),
     # small vapor (proj: smoke, gases, etc)
-    b'smva': (b'small vapor', DEFAULT_OBJE._replace(
+    b'smva': (b'small vapor', ZERO_OBJE._replace(
         gravity=0,
         elasticity=0,
         scale_lower_bound=229, # 0.895-1.098
         scale_delta=53,
     )),
     # dust / bava:basic vapor (proj)
-    b'dust': (b'dust', DEFAULT_OBJE._replace(
+    b'dust': (b'dust', ZERO_OBJE._replace(
         gravity=0,
         elasticity=0,
         scale_lower_bound=175, # 0.684-1.297
         scale_delta=158,
     )),
     # blood / bloo:blood (proj: flowing, includes leaves, spray)
-    b'bloo': (b'blood', DEFAULT_OBJE._replace(
+    b'bloo': (b'blood', ZERO_OBJE._replace(
         elasticity=int(codec.SHORT_FIXED_SF / 4),
         scale_lower_bound=225, # 0.879-1.102
         scale_delta=58,
     )),
     # heavy projectile / heob:heavy object (torsos and large stone chunks)
-    b'heob': (b'heavy projectile', DEFAULT_OBJE._replace(
+    b'heob': (b'heavy projectile', ZERO_OBJE._replace(
         elasticity=51,
     )),
     # fast descending monster / fadm:fast descending monster (spiders proj)
-    b'fadm': (b'fast descending monster', DEFAULT_OBJE._replace(
+    b'fadm': (b'fast descending monster', ZERO_OBJE._replace(
         elasticity=50,
     )),
     # descending monster / demo:descending monster (paratrooper proj)
-    b'demo': (b'descending monster', DEFAULT_OBJE._replace(
+    b'demo': (b'descending monster', ZERO_OBJE._replace(
         gravity=-1,
         elasticity=0,
         terminal_velocity=-12,
@@ -337,11 +340,11 @@ def tfl2sb_mons_obje(tfl_header, tfl_mons_header, tag_map):
 def match_proj_obje(
     tfl_header, tfl_proj_obje, tfl_obje_tag, tfl_proj_header, tag_map
 ):
-    new_obje_tag = DEFAULT_OBJE._replace(
+    new_obje_tag = ZERO_OBJE._replace(
         gravity=tfl_obje_tag.gravity.value,
         elasticity=tfl_obje_tag.elasticity.value,
         terminal_velocity=tfl_obje_tag.terminal_velocity.value,
-    
+
         scale_lower_bound=tfl_proj_header.object_scale_lower_bound.value,
         scale_delta=tfl_proj_header.object_scale_delta.value,
     )
