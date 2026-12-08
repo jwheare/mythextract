@@ -23,7 +23,7 @@ MAP = {
     b"kiot": (b"57gr",[]),
     b"06pr": (b"06pr",[2,4,5]),
     b"crow": (b"crow",[]),
-    b"ma2w": (b"ma2w",[4,8,11,12,48]),
+    # b"ma2w": (b"ma2w",[4,8,11,12,48]),
     b"15om": (b"15om",[]),
     b"mysm": (b"mysm",[]),
     b"ca2c": (b"ca2c",[]),

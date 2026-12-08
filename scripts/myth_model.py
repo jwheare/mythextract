@@ -303,12 +303,6 @@ def tfl2sb_geom(tfl_header, geom_data):
     sb_geom = geom._replace_raw(
         data_offset=data_offset,
         center_z=0,
-        # bounds_min_x=codec.World(0),
-        # bounds_min_y=codec.World(0),
-        # bounds_min_z=codec.World(0),
-        # bounds_max_x=codec.World(geom.center_x.value * 2),
-        # bounds_max_y=codec.World(geom.center_y.value * 2),
-        # bounds_max_z=codec.World(geom.center_z.value * 2),
         bounds_min_x=codec.World(min(xx)),
         bounds_min_y=codec.World(min(yy)),
         bounds_min_z=codec.World(min(zz)),

@@ -3,7 +3,6 @@ import sys
 import os
 import pathlib
 
-
 import codec
 import loadtags
 import myth_headers
@@ -16,6 +15,7 @@ import myth_sound
 import mons_tag
 import myth_collection
 import tfl2sb_collection_map
+import tfl2sb_mesh_map
 import mesh2web
 
 DEBUG = (os.environ.get('DEBUG') == '1')
@@ -25,9 +25,14 @@ TAGSETS_LAST = (os.environ.get('TAGSETS_LAST') == '1')
 ADDON = os.environ.get('ADDON')
 CUTSCENES = (os.environ.get('CUTSCENES') == '1')
 SKIP_PROMPT = (os.environ.get('SKIP_PROMPT') == '1')
+MESH_MAP = os.environ.get('MESH_MAP')
 
 COLL_MAP = {}
 SKIP_RLE = {}
+
+MESH_NAME_MAP = {}
+if MESH_MAP and MESH_MAP in tfl2sb_mesh_map.MAP:
+    MESH_NAME_MAP = tfl2sb_mesh_map.MAP[MESH_MAP]
 
 def build_coll_map(coll_map):
     skipped = []
@@ -53,7 +58,7 @@ def build_coll_map(coll_map):
     print('COLL_MAP   colls:', len(COLL_MAP), b','.join(COLL_MAP.keys()).decode())
     print('COLL_MAP    both:', len(both), b','.join(both).decode())
 
-def convert(tag_type, converter, tag_map, cutscenes=None, skip_rle=False):
+def convert(tag_type, converter, tag_map, cutscenes=None, skip_rle=False, name_map={}):
     if tag_type not in tag_map:
         tag_map[tag_type] = {}
         return
@@ -70,6 +75,10 @@ def convert(tag_type, converter, tag_map, cutscenes=None, skip_rle=False):
             cutscenes += tag_cutscenes
         else:
             (new_header, new_content) = converter(*args)
+        if name_map and new_header.tag_id in name_map:
+            new_header = new_header._replace(
+                name=codec.encode_string(name_map[new_header.tag_id])
+            )
         new_map[new_header.tag_id] = (
             new_header, new_header.value + new_content
         )
@@ -145,7 +154,7 @@ def main(local_folder, plugin_name, plugin_desc, output_dir):
             tag_map['mesh'].pop('2 ml', None)
             tag_map['mesh'].pop('62ri', None)
             tag_map['mesh'].pop('20m2', None)
-        convert('mesh', mesh_tag.tfl2sb_mesh, tag_map, cutscenes=cutscenes)
+        convert('mesh', mesh_tag.tfl2sb_mesh, tag_map, cutscenes=cutscenes, name_map=MESH_NAME_MAP)
 
         # Don't convert these now we're done with them
         tag_map.pop('moov', None)
@@ -291,12 +300,15 @@ def read_tags(root_dir):
                 # if header.tag_type != 'part':
                 #     continue
                 mesh_filter = [
+                    # 'zm26',
+                    # 'zm00',
                     # 'ambu',
                     # '03di',
                     # '09sm',
                     # 'land',
                     # 'cama',
                     # '23ro',
+                    # '25gd',
                     # 'dehc',
                     # 'zm16',
                     # '18al',
@@ -309,7 +321,7 @@ def read_tags(root_dir):
                     print('skip', header.tag_type, header.tag_id)
                     continue
                 tag_content = f.read()
-                if TFL:
+                if myth_headers.game_version(header):
                     if header.tag_type in ['reva']:
                         # Skip these, they aren't being used in the conversion
                         continue
