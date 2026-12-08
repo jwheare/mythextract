@@ -121,6 +121,8 @@ def main(local_folder, plugin_name, plugin_desc, output_dir):
             # soun.scwi - win screen (postgame music) -> muws
             # soun.sclo - loss screen (postgame music) -> muls
             '../input/tfl/tfl-builtin',
+            # Override tags to replace built ins for detail matching
+            '../input/tfl/tfl-override',
         ]
         if STOCK:
             # TFL has 3 patched maps released in a Local
@@ -403,7 +405,7 @@ def read_tags(root_dir):
 # - In Force Ten from Stoneheim, the World knot detonators don't support minimum cumulative damage gates, nor the satchel charge can_destroy_large_object flag. this was removed in m2, so the pylons can be destroyed by repeated molotov fire. In TFL you had to place satchels. Same applies to ghol godhead on Sons of Myrgard. Stakes on River of Blood also are also destroyed more easily.
 # - Collection Reference and Mesh global tinting uses a different method in TFL vs M2. We approximate a conversion, but it might need tweaking.
 # - If you have issues with solid scenery interfering with pathfinding, preventing units from getting close, try shrinking the sprite bounding box in the sequence editor.
-# - Some TFL levels added an "invisible observer" this was just a unit that was deleted from the map by scripting. This results in a Casualty in M2. Convert by hand to a real invisible observer and remove the scripting
+# - Some TFL levels added an "invisible observer" this was just a unit that was deleted from the map by scripting. This results in a Casualty in M2. If you convert with the FIX_INVIS_OBS env variable, CTRL actions with the string "invisible observer" in their name that set the "dele" flag, will also get an "igno" flag set (and a message is logged). This prevents the Casualty message. A proper fix would be to add a real observer class unit but this is left as an exercise for the mapmaker.
 # - M2 changed how enemies respond to being attacked in some cases. The main thing this affects is whether melee units will move to attack when hit with a dispersal dream (which is itself marked as a melee attack). This can be seen at the end of Out of the Barrier when alric hits the myrms. In TFL they responded by attacking, but in the conversion they do not. M2 added an additional activation range check when responding to melee attack that prevents them counter-attacking. Rather than adjusting the range across the board, a situational workaround for scripted events could be to move units closer when issuing a dispersal dream attack, or scripting the enemies to attack directly.
 # - A bug in M2 with certain scaled projectiles that are created via detonation projectile groups at position 0-0 or with the "is central" flag is apparent in the dwarven pathfinder signal grenade. After the smoke goes out, the dormant bottle flies up into the sky. The workaround is to set *inertia* on the projectile to 0-0 (dwarf's airstrike bottle (done) <dw02>)
 
@@ -411,6 +413,10 @@ def read_tags(root_dir):
 if __name__ == "__main__":
     if len(sys.argv) < 2:
         print(f"Usage: python3 {sys.argv[0]} <local_folder> [<plugin_name> [<plugin_desc> [<output_dir>]]]")
+        # FOUNDATION=1 ./scripts/tag2local.py tfl mesh all <plugin>
+        # FIX_INVIS_OBS=1 STOCK=1 CUTSCENES=1 TFL=1 DEBUG=1 ./scripts/local2plugin.py input/tfl/tfl AllFallen "All Your Fallen Are Belong to Us" m2/plugins
+        # MESH_MAP=mauriac FIX_INVIS_OBS=1 TFL=1 DEBUG=1 ./scripts/local2plugin.py input/tfl/tfl Mauriac "Sir Mauriac's Tale" m2/plugins
+
         sys.exit(1)
     
     local_folder = sys.argv[1]

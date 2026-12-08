@@ -22,6 +22,7 @@ import mesh_normals
 DEBUG = (os.environ.get('DEBUG') == '1')
 DEBUG_ACTIONS = (os.environ.get('DEBUG_ACTIONS') == '1')
 DEBUG_MARKERS = (os.environ.get('DEBUG_MARKERS') == '1')
+FIX_INVIS_OBS = (os.environ.get('FIX_INVIS_OBS') == '1')
 
 MESH_HEADER_SIZE = 1024
 ACTION_HEAD_SIZE = 64
@@ -2179,8 +2180,44 @@ def tfl2sb_markers(mesh_cells, entries, markers, index_palette, tag_map, is_solo
 
     return model_bounds
 
-def tfl2sb_actions(actions, marker_entries, markers, index_palette, tag_map):
+def follow_action_link(action, actions, param_name):
+    the_param = None
+    links = None
+    for param in action['parameters']:
+        if param['name'] == param_name:
+            the_param = param['elements'][0]
+        if param['name'] == 'link':
+            links = param['elements']
+
+    while not the_param and links:
+        this_links = links
+        links = []
+        for link in this_links:
+            if link in actions:
+                for link_param in actions[link]['parameters']:
+                    if link_param['name'] == param_name:
+                        the_param = link_param['elements'][0]
+                    if param['name'] == 'link':
+                        links += param['elements']
+
+    return the_param
+
+def tfl2sb_actions(tfl_header, actions, marker_entries, markers, index_palette, tag_map):
     for action in actions.values():
+        if FIX_INVIS_OBS and action['type'] == 'ctrl':
+            # Detect deleted invisible observers and add the ignor
+            if 'invisible observer' in action['name']:
+                is_deletion = False
+                for param in action['parameters']:
+                    if param['name'] == 'dele':
+                        is_deletion = True
+                if is_deletion:
+                    print(f"FIX_INVIS_OBS {tfl_header.tag_id} {tfl_header.name} [{action['action_id']}] {action['name']}")
+                    action['parameters'].append({
+                        'type': ParamType.FLAG,
+                        'name': 'igno',
+                        'elements': [1],
+                    })
         if action['type'] == 'mece':
             # Add extra points for M2's increased cells and center them
             for param in action['parameters']:
@@ -2292,7 +2329,9 @@ def tfl2sb_mesh(tfl_header, tag_content, tag_map, coll_map):
 
     # Convert map actions
     print('- converting map actions')
-    tfl2sb_actions(actions, marker_entries, markers, index_palette, tag_map)
+    tfl2sb_actions(
+        tfl_header, actions, marker_entries, markers, index_palette, tag_map
+    )
 
     # Encode mesh cells
     print('- encoding mesh cells');
