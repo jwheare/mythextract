@@ -212,11 +212,6 @@ def main(local_folder, plugin_name, plugin_desc, output_dir):
 
     if TAGSETS_LAST:
         plugin_flags |= loadtags.PluginFlag.TAGSETS_LAST
-    if ADDON:
-        plugin_type = myth_headers.ArchiveType.ADDON
-        version = int(ADDON)
-    else:
-        version = plugin_flags.value
 
     add_tags(local_folder, tag_map)
     if TFL:
@@ -226,6 +221,12 @@ def main(local_folder, plugin_name, plugin_desc, output_dir):
             add_default_tfl_tags(tag_map)
         convert_tfl(tag_map, cutscenes)
         plugin_flags |= loadtags.PluginFlag.VTFL
+
+    if ADDON:
+        plugin_type = myth_headers.ArchiveType.ADDON
+        version = int(ADDON)
+    else:
+        version = plugin_flags.value
 
     if not output_dir:
         output_dir = '../output/local2plugin'
@@ -389,6 +390,12 @@ def read_tags(root_dir):
                 yield (header, tag_data)
 
 # TODO:
+
+# lightning
+# what we might have to do is remove lightning projectiles from any death projectile groups if the fade duration was 0
+# or set fade_duration to 0 if damage type is none? (probs not)
+
+# potentially halve damage from lightning tag since it applies twice in m2
 
 # mesh
 # - mesh lod deviation - silvermines graves. homecoming 2 knot models. possible oak rotation related bug
