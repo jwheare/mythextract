@@ -199,6 +199,17 @@ HaloHeaderFmt = ('HaloHeader', [
 ])
 HaloHeader = codec.codec(HaloHeaderFmt)
 
+def tfl2sb_text(tfl_header, tag_content):
+    sb_full_content = tfl2sb_text_format(tag_content)
+    sb_header = tfl2sb(tfl_header, sb_full_content)
+    return (sb_header, sb_full_content)
+
+def tfl2sb_text_format(text_data):
+    return text_data.replace(b'\\', b'|')
+
+def tfl2sb_tag(tfl_header, tag_content):
+    return (tfl2sb(tfl_header, tag_content), tag_content)
+
 def tfl2sb(tfl_header, tag_content):
     SBHeaderI = codec.input_codec(SBHeaderFmt)
     sb_header = SBHeaderI(
@@ -519,9 +530,6 @@ def update_stli(tag_text, target_idx, new_content):
                 current.append(char)
                 updated.append(char)
     return bytes(updated)
-
-def tfl2sb_text_format(text_data):
-    return text_data.replace(b'\\', b'|')
 
 def game_version(header):
     if header.signature == 'myth':

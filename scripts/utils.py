@@ -320,6 +320,8 @@ def tfl2sb_tint(tfl_rgb, tfl_fraction):
     return sb_rgb, sb_fraction
 
 def maybe_map(key, mapping):
+    if not mapping:
+        return key
     return mapping.get(key, key)
 
 CRC_NEW = 0xFFFFFFFF

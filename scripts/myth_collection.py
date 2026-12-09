@@ -205,7 +205,7 @@ def print_core_info(core, core_id, hues):
                     f'{hue_change.flags}'
                 )
 
-def tfl2sb_collection_ref(tfl_header, tag_content, tag_map, coll_map):
+def tfl2sb_collection_ref(tfl_header, tag_content, tag_map, coll_map=None):
     core = myth_headers.parse_tag_content(CollectionRefFmt, tag_content)
     coll_tag = utils.maybe_map(core.collection_tag, coll_map)
 
@@ -957,7 +957,7 @@ def parse_d256_hues(data, head):
             print(hue_change.colors_effected)
     return hues
 
-def tfl2sb_collection(tfl_header, tag_content, tag_map, coll_map, skip_rle):
+def tfl2sb_collection(tfl_header, tag_content, tag_map, coll_map=None, skip_rle={}):
     # 0. Map to existing port tag id, for detail matching
     mapped_tag_id = tfl_header._replace_raw(
         tag_id=codec.String(utils.maybe_map(tfl_header.tag_id.value, coll_map))

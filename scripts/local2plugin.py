@@ -17,6 +17,7 @@ import myth_collection
 import tfl2sb_collection_map
 import tfl2sb_mesh_map
 import mesh2web
+import utils
 
 DEBUG = (os.environ.get('DEBUG') == '1')
 TFL = (os.environ.get('TFL') == '1')
@@ -25,10 +26,13 @@ TAGSETS_LAST = (os.environ.get('TAGSETS_LAST') == '1')
 ADDON = os.environ.get('ADDON')
 CUTSCENES = (os.environ.get('CUTSCENES') == '1')
 SKIP_PROMPT = (os.environ.get('SKIP_PROMPT') == '1')
+SKIP_TFL_DEFAULT = (os.environ.get('SKIP_TFL_DEFAULT') == '1')
 MESH_MAP = os.environ.get('MESH_MAP')
+LOCAL = os.environ.get('LOCAL')
 
 COLL_MAP = {}
 SKIP_RLE = {}
+TFL_CONVERTED = []
 
 MESH_NAME_MAP = {}
 if MESH_MAP and MESH_MAP in tfl2sb_mesh_map.MAP:
@@ -58,16 +62,29 @@ def build_coll_map(coll_map):
     print('COLL_MAP   colls:', len(COLL_MAP), b','.join(COLL_MAP.keys()).decode())
     print('COLL_MAP    both:', len(both), b','.join(both).decode())
 
-def convert(tag_type, converter, tag_map, cutscenes=None, skip_rle=False, name_map={}):
+def tfl_convert(
+    tag_type, converter, tag_map,
+    pass_tag_map=True, coll_map=False, skip_rle=False,
+    cutscenes=None, name_map=None
+):
+    TFL_CONVERTED.append(tag_type)
     if tag_type not in tag_map:
         tag_map[tag_type] = {}
         return
+    tag_count = len(tag_map[tag_type])
+    if not tag_count:
+        return
+    print('TFL_CONVERTING', tag_type, tag_count)
     new_map = {}
     del_map = []
     for (tag_header, tag_data) in tag_map[tag_type].values():
         print(tag_header.tag_type, tag_header.tag_id, tag_header.name)
         del_map.append(tag_header.tag_id)
-        args = [tag_header, myth_headers.content(tag_data), tag_map, COLL_MAP]
+        args = [tag_header, myth_headers.content(tag_data)]
+        if pass_tag_map:
+            args.append(tag_map)
+        if coll_map:
+            args.append(COLL_MAP)
         if skip_rle:
             args.append(SKIP_RLE)
         if cutscenes is not None:
@@ -95,14 +112,92 @@ def add_tags(path, tag_map):
             tag_map[tag_type] = {}
         tag_map[tag_type][header.tag_id] = (header, tag_data)
 
+def convert_tfl(tag_map, cutscenes):
+    # We don't need these at all
+    tag_map.pop('reva', None)
+
+    if not SKIP_TFL_DEFAULT:
+        myth_object.make_tfl_preset_objects(tag_map)
+    # Convert tags that don't need to see other tags
+    # (but we're providing them anyway)
+    tfl_convert('geom', myth_model.tfl2sb_geom, tag_map, pass_tag_map=False)
+    tfl_convert('mode', myth_model.tfl2sb_model, tag_map, pass_tag_map=False)
+    tfl_convert('part', myth_tags.tfl2sb_particle_sys, tag_map, pass_tag_map=False)
+    tfl_convert('meef', myth_tags.tfl2sb_mesh_effect, tag_map, pass_tag_map=False)
+    tfl_convert('medi', myth_tags.tfl2sb_media, tag_map, pass_tag_map=False)
+    tfl_convert('meli', myth_tags.tfl2sb_mesh_lighting, tag_map, pass_tag_map=False)
+    tfl_convert('soun', myth_sound.tfl2sb_soun, tag_map, pass_tag_map=False)
+    tfl_convert('lpgr', myth_projectile.tfl2sb_lpgr, tag_map, pass_tag_map=False)
+    tfl_convert('ligh', myth_projectile.tfl2sb_lightning, tag_map, pass_tag_map=False)
+    tfl_convert('stli', myth_headers.tfl2sb_text, tag_map, pass_tag_map=False)
+    tfl_convert('text', myth_headers.tfl2sb_text, tag_map, pass_tag_map=False)
+    # Convert tags that need to see other tags
+    tfl_convert('arti', mons_tag.tfl2sb_artifact, tag_map, coll_map=True)
+    tfl_convert('core', myth_collection.tfl2sb_collection_ref, tag_map, coll_map=True)
+    tfl_convert('proj', myth_projectile.tfl2sb_proj, tag_map, coll_map=True)
+    tfl_convert('scen', myth_tags.tfl2sb_scenery, tag_map, coll_map=True)
+    tfl_convert('mons', mons_tag.tfl2sb_mons, tag_map, coll_map=True)
+
+    # Fix TFL Models
+    print('Fixing TFL models');
+    fix_tfl_models(tag_map)
+
+    tfl_convert(
+        '.256', myth_collection.tfl2sb_collection, tag_map,
+        coll_map=True, skip_rle=True)
+
+    if STOCK:
+        # Remove the patched stock netmaps
+        tag_map['mesh'].pop('2 ml', None)
+        tag_map['mesh'].pop('62ri', None)
+        tag_map['mesh'].pop('20m2', None)
+    tfl_convert(
+        'mesh', mesh_tag.tfl2sb_mesh, tag_map, 
+        coll_map=True, cutscenes=cutscenes, name_map=MESH_NAME_MAP
+    )
+
+    # Don't convert these now we're done with them
+    tag_map.pop('moov', None)
+
+    # Move new_obje to obje
+    tag_map['obje'] = tag_map.pop('new_obje', {})
+    if (tag_map['obje']):
+        print('TFL_CONVERTING', 'obje', len(tag_map['obje']))
+    TFL_CONVERTED.append('obje')
+
+    # Convert the rest
+    for tag_type, tag_list in tag_map.items():
+        if tag_type in TFL_CONVERTED:
+            continue
+        tfl_convert(tag_type, myth_headers.tfl2sb_tag, tag_map, pass_tag_map=False)
+
+def add_default_tfl_tags(tag_map):
+    dirs = [
+        '../input/tfl/tfl-detail collections',
+        # Additional hard coded tags
+        # prgr.in01 - internal hold effect
+        # TODO check to make sure other internal effects are included
+        # soun.scwi - win screen (postgame music) -> muws
+        # soun.sclo - loss screen (postgame music) -> muls
+        '../input/tfl/tfl-builtin',
+        # Override tags to replace built ins for detail matching
+        '../input/tfl/tfl-override',
+    ]
+    if STOCK:
+        # TFL has 3 patched maps released in a Local
+        # 63fx (2 ml)
+        # 64fx (62ri)
+        # 65fx (20m2)
+        # We remove the old ones in brackets below
+        dirs.append('../input/tfl/tfl-patch')
+    for tfl_tag_dir in dirs:
+        tfl_tag_path = pathlib.Path(sys.path[0], tfl_tag_dir).resolve()
+        add_tags(tfl_tag_path, tag_map)
+
 def main(local_folder, plugin_name, plugin_desc, output_dir):
     """
     Build a local folder of tags into a plugin
     """
-
-    if TFL:
-        build_coll_map(tfl2sb_collection_map.MAP)
-
     if not plugin_name:
         plugin_name = input(f"Choose a plugin name: ").strip().lower()
 
@@ -110,84 +205,27 @@ def main(local_folder, plugin_name, plugin_desc, output_dir):
         plugin_desc = input(f"Choose a plugin description (optional): ").strip().lower()
 
     tag_map = {}
-    add_tags(local_folder, tag_map)
-
-    if TFL:
-        dirs = [
-            '../input/tfl/tfl-detail collections',
-            # Additional hard coded tags
-            # prgr.in01 - internal hold effect
-            # TODO check to make sure other internal effects are included
-            # soun.scwi - win screen (postgame music) -> muws
-            # soun.sclo - loss screen (postgame music) -> muls
-            '../input/tfl/tfl-builtin',
-            # Override tags to replace built ins for detail matching
-            '../input/tfl/tfl-override',
-        ]
-        if STOCK:
-            # TFL has 3 patched maps released in a Local
-            # 63fx (2 ml)
-            # 64fx (62ri)
-            # 65fx (20m2)
-            # We remove the old ones in brackets below
-            dirs.append('../input/tfl/tfl-patch')
-        for tfl_tag_dir in dirs:
-            tfl_tag_path = pathlib.Path(sys.path[0], tfl_tag_dir).resolve()
-            add_tags(tfl_tag_path, tag_map)
-
     cutscenes = []
-    if TFL:
-        myth_object.make_tfl_preset_objects(tag_map)
-        # Convert tags that need to see other tags
-        convert('arti', mons_tag.tfl2sb_artifact, tag_map)
-        convert('core', myth_collection.tfl2sb_collection_ref, tag_map)
-        convert('proj', myth_projectile.tfl2sb_proj, tag_map)
-        convert('scen', myth_tags.tfl2sb_scenery, tag_map)
-        convert('mons', mons_tag.tfl2sb_mons, tag_map)
-
-        # Fix TFL Models
-        print('Fixing TFL models');
-        fix_tfl_models(tag_map)
-
-        convert('.256', myth_collection.tfl2sb_collection, tag_map, skip_rle=True)
-
-        if STOCK:
-            # Remove the patched stock netmaps
-            tag_map['mesh'].pop('2 ml', None)
-            tag_map['mesh'].pop('62ri', None)
-            tag_map['mesh'].pop('20m2', None)
-        convert('mesh', mesh_tag.tfl2sb_mesh, tag_map, cutscenes=cutscenes, name_map=MESH_NAME_MAP)
-
-        # Don't convert these now we're done with them
-        tag_map.pop('moov', None)
-
-        # Move new_obje to obje
-        tag_map['obje'] = tag_map.pop('new_obje', {})
-
-
     version = 0
     plugin_flags = loadtags.PluginFlag(0)
-    if TFL:
-        plugin_flags |= loadtags.PluginFlag.VTFL
+    plugin_type = myth_headers.ArchiveType.PLUGIN
+
     if TAGSETS_LAST:
         plugin_flags |= loadtags.PluginFlag.TAGSETS_LAST
-
-    plugin_type = myth_headers.ArchiveType.PLUGIN
     if ADDON:
         plugin_type = myth_headers.ArchiveType.ADDON
         version = int(ADDON)
     else:
         version = plugin_flags.value
-    plugin_data = myth_headers.make_plugin(
-        tag_map, plugin_name, plugin_desc,
-        plugin_type=plugin_type, version=version
-    )
 
-    cutscene_count = len(cutscenes)
-    if cutscene_count:
-        print(f'Cutscenes: {cutscene_count}')
-    for (cutscene_name, cutscene_data) in cutscenes:
-        print(cutscene_name, len(cutscene_data))
+    add_tags(local_folder, tag_map)
+    if TFL:
+        if STOCK:
+            build_coll_map(tfl2sb_collection_map.MAP)
+        if not SKIP_TFL_DEFAULT:
+            add_default_tfl_tags(tag_map)
+        convert_tfl(tag_map, cutscenes)
+        plugin_flags |= loadtags.PluginFlag.VTFL
 
     if not output_dir:
         output_dir = '../output/local2plugin'
@@ -196,22 +234,46 @@ def main(local_folder, plugin_name, plugin_desc, output_dir):
         output_path = pathlib.Path(output_dir)
 
     plugin_path = output_path / plugin_name
-    if SKIP_PROMPT or prompt(plugin_path, 'Save plugin to'):
-        output_path.mkdir(parents=True, exist_ok=True)
-        with open(plugin_path, 'wb') as plugin_file:
-            plugin_file.write(plugin_data)
 
-    if CUTSCENES and cutscene_count:
-        cutscenes_path = output_path / f'{plugin_name}Cutscenes'
-        if prompt(cutscenes_path, 'Save cutscenes to'):
-            cutscenes_path.mkdir(parents=True, exist_ok=True)
-            for (cutscene_name, cutscene_data) in cutscenes:
-                cutscene_path = cutscenes_path / f'{cutscene_name}.smk'
-                with open(cutscene_path, 'wb') as cutscene_file:
-                    cutscene_file.write(cutscene_data)
-                print('Wrote', cutscene_path)
-                mov_path = mesh2web.convert_smk(cutscene_path, 'mov')
-                print('Re-encoded', mov_path)
+    if LOCAL:
+        if SKIP_PROMPT or prompt(plugin_path, 'Save local to'):
+            for tag_type, tag_list in tag_map.items():
+                if tag_list:
+                    print(tag_type, end='')
+                    local_path = (plugin_path / f'local/{utils.tag_type_name(tag_type)}')
+                    for (tag_header, tag_data) in tag_list.values():
+                        file_path = local_path / tag_header.name
+                        pathlib.Path(file_path.parent).mkdir(parents=True, exist_ok=True)
+                        with open(file_path, 'wb') as tag_file:
+                            tag_file.write(tag_data)
+                        print('.', end='', flush=True)
+                    print()
+            print('Done')
+    else:
+        plugin_data = myth_headers.make_plugin(
+            tag_map, plugin_name, plugin_desc,
+            plugin_type=plugin_type, version=version
+        )
+        if SKIP_PROMPT or prompt(plugin_path, 'Save plugin to'):
+            output_path.mkdir(parents=True, exist_ok=True)
+            with open(plugin_path, 'wb') as plugin_file:
+                plugin_file.write(plugin_data)
+
+    if cutscenes:
+        print(f'Cutscenes: {len(cutscenes)}')
+        for (cutscene_name, cutscene_data) in cutscenes:
+            print(cutscene_name, len(cutscene_data))
+        if CUTSCENES:
+            cutscenes_path = output_path / f'{plugin_name}Cutscenes'
+            if prompt(cutscenes_path, 'Save cutscenes to'):
+                cutscenes_path.mkdir(parents=True, exist_ok=True)
+                for (cutscene_name, cutscene_data) in cutscenes:
+                    cutscene_path = cutscenes_path / f'{cutscene_name}.smk'
+                    with open(cutscene_path, 'wb') as cutscene_file:
+                        cutscene_file.write(cutscene_data)
+                    print('Wrote', cutscene_path)
+                    mov_path = mesh2web.convert_smk(cutscene_path, 'mov')
+                    print('Re-encoded', mov_path)
 
     print('All done!')
 
@@ -323,41 +385,6 @@ def read_tags(root_dir):
                     print('skip', header.tag_type, header.tag_id)
                     continue
                 tag_content = f.read()
-                if myth_headers.game_version(header):
-                    if header.tag_type in ['reva']:
-                        # Skip these, they aren't being used in the conversion
-                        continue
-                    if header.tag_type in [
-                        'arti', '.256', 'core',
-                        'mesh', 'mons', 'proj', 'scen',
-                    ]:
-                        # Process these at the end, they need other tags
-                        pass
-                    elif header.tag_type == 'geom':
-                        (header, tag_content) = myth_model.tfl2sb_geom(header, tag_content)
-                    elif header.tag_type == 'mode':
-                        (header, tag_content) = myth_model.tfl2sb_model(header, tag_content)
-                    elif header.tag_type == 'part':
-                        (header, tag_content) = myth_tags.tfl2sb_particle_sys(header, tag_content)
-                    elif header.tag_type == 'meef':
-                        (header, tag_content) = myth_tags.tfl2sb_mesh_effect(header, tag_content)
-                    elif header.tag_type == 'medi':
-                        (header, tag_content) = myth_tags.tfl2sb_media(header, tag_content)
-                    elif header.tag_type == 'meli':
-                        (header, tag_content) = myth_tags.tfl2sb_mesh_lighting(header, tag_content)
-                    elif header.tag_type == 'soun':
-                        (header, tag_content) = myth_sound.tfl2sb_soun(header, tag_content)
-                    elif header.tag_type == 'lpgr':
-                        (header, tag_content) = myth_projectile.tfl2sb_lpgr(header, tag_content)
-                    elif header.tag_type == 'ligh':
-                        (header, tag_content) = myth_projectile.tfl2sb_lightning(header, tag_content)
-                    elif header.tag_type in ['stli', 'text']:
-                        tag_header = myth_headers.parse_header(tag_data)
-                        tag_content = myth_headers.tfl2sb_text_format(tag_content)
-                        header = myth_headers.tfl2sb(header, tag_content)
-                    else:
-                        header = myth_headers.tfl2sb(header, tag_content)
-                    header_data = header.value
                 tag_data = header_data + tag_content
                 yield (header, tag_data)
 
@@ -416,6 +443,7 @@ if __name__ == "__main__":
         # FOUNDATION=1 ./scripts/tag2local.py tfl mesh all <plugin>
         # FIX_INVIS_OBS=1 STOCK=1 CUTSCENES=1 TFL=1 DEBUG=1 ./scripts/local2plugin.py input/tfl/tfl AllFallen "All Your Fallen Are Belong to Us" m2/plugins
         # MESH_MAP=mauriac FIX_INVIS_OBS=1 TFL=1 DEBUG=1 ./scripts/local2plugin.py input/tfl/tfl Mauriac "Sir Mauriac's Tale" m2/plugins
+        # LOCAL=1 SKIP_TFL_DEFAULT=1 TFL=1 DEBUG=1 ./scripts/local2plugin.py ~/Downloads/tfl-locals tfl-locals-converted blah ~/Downloads/
 
         sys.exit(1)
     

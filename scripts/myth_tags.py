@@ -418,7 +418,7 @@ def tfl2sb_mesh_effect(tfl_header, tag_content):
 def parse_mesh_effect(game_version, data):
     return myth_headers.parse_tag(MeshEffectFmtTFL if game_version == 1 else MeshEffectFmt, data)
 
-def tfl2sb_scenery(tfl_header, tag_content, tag_map, coll_map):
+def tfl2sb_scenery(tfl_header, tag_content, tag_map, coll_map=None):
     # 1. Parse TFL content
     tfl_tag_data = tfl_header.value + tag_content
     tfl_scen = parse_scenery(1, tfl_tag_data)

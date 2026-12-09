@@ -2263,7 +2263,7 @@ def tfl2sb_actions(tfl_header, actions, marker_entries, markers, index_palette, 
                 })
 
 def tfl2sb_cutscene(cutscene_tag, tag_map, mesh_cutscenes):
-    if cutscene_tag and cutscene_tag in tag_map.get('moov', {}):
+    if tag_map and cutscene_tag and cutscene_tag in tag_map.get('moov', {}):
         (cutscene_header, cutscene_tag_data) = tag_map['moov'][cutscene_tag]
         name = cutscene_header.tag_id
         mesh_cutscenes.append((str(name), myth_headers.content(cutscene_tag_data)))
@@ -2271,7 +2271,7 @@ def tfl2sb_cutscene(cutscene_tag, tag_map, mesh_cutscenes):
     else:
         return b''
 
-def tfl2sb_mesh(tfl_header, tag_content, tag_map, coll_map):
+def tfl2sb_mesh(tfl_header, tag_content, tag_map, coll_map=None):
     # 1. Parse TFL content
     tfl_tag_data = tfl_header.value + tag_content
     tfl_mesh_header = parse_header_version(1, tfl_tag_data)

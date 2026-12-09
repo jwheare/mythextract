@@ -306,10 +306,9 @@ def tfl2sb_mons_effect(tfl_mons_effect):
     )
 
 def tfl2sb_mons_obje(tfl_header, tfl_mons_header, tag_map):
-    # This will already be converted
+    # Not yet converted to SB tag data
     tfl_mons_obje = codec.String(tfl_mons_header.object_tag)
-    # This will not
-    (obje_header, obje_content) = tag_map['obje'][tfl_mons_obje]
+    (_, obje_content) = tag_map['obje'][tfl_mons_obje]
     tfl_obje_tag = parse_obje(1, obje_content)
 
     # Copy over TFL values from MonsEffectFmtTFL
@@ -360,10 +359,9 @@ def match_proj_obje(
     return make_obje(new_obje_tag, tag_map, obje_name)
 
 def tfl2sb_proj_obje(tfl_header, tfl_proj_header, tag_map):
-    # This will already be converted
+    # Not yet converted to SB tag data
     tfl_proj_obje = codec.String(tfl_proj_header.object_tag)
-    # This will not
-    (obje_header, obje_content) = tag_map['obje'][tfl_proj_obje]
+    (_, obje_content) = tag_map['obje'][tfl_proj_obje]
     tfl_obje_tag = parse_obje(1, obje_content)
     return match_proj_obje(
         tfl_header, tfl_proj_obje, tfl_obje_tag, tfl_proj_header, tag_map
@@ -401,10 +399,9 @@ def match_scen_obje(
     return make_obje(new_obje_tag, tag_map, obje_name)
 
 def tfl2sb_scen_obje(tfl_header, tfl_scen_header, tag_map):
-    # This will already be converted
+    # Not yet converted to SB tag data
     tfl_scen_obje = codec.String(tfl_scen_header.object_tag)
-    # This will not
-    (obje_header, obje_content) = tag_map['obje'][tfl_scen_obje]
+    (_, obje_content) = tag_map['obje'][tfl_scen_obje]
     tfl_obje_tag = parse_obje(1, obje_content)
 
     return match_scen_obje(

@@ -648,7 +648,7 @@ def sequence_by_name(name):
         return SequenceNames.index(name)
     return -1
 
-def tfl2sb_artifact(tfl_header, tag_content, tag_map, coll_map):
+def tfl2sb_artifact(tfl_header, tag_content, tag_map, coll_map=None):
     # 1. Parse TFL content
     tfl_tag_data = tfl_header.value + tag_content
     tfl_arti = parse_artifact(1, tfl_tag_data)
@@ -839,7 +839,7 @@ def tfl2sb_attack(tfl_attack, extra_flags=0):
         extra_flags=extra_flags,
     )
 
-def tfl2sb_mons(tfl_header, tag_content, tag_map, coll_map):
+def tfl2sb_mons(tfl_header, tag_content, tag_map, coll_map=None):
     # 1. Parse TFL content
     tfl_tag_data = tfl_header.value + tag_content
     tfl_mons_header = parse_tag(1, tfl_tag_data)
