@@ -142,6 +142,7 @@ class DamageType(enum.Enum):
     FIRE = enum.auto()
     GAS = enum.auto()
     CHARM = enum.auto()
+
 class DamageFlags(enum.Flag):
     PROPORTIONAL_TO_VELOCITY = enum.auto()
     AREA_OF_EFFECT = enum.auto()
@@ -153,8 +154,9 @@ class DamageFlags(enum.Flag):
     CANNOT_BE_HEALED = enum.auto()
     DOES_NOT_AFFECT_MONSTERS = enum.auto()
     DETONATES_EXPLOSIVE_IMMEDIATELY = enum.auto()
-    PROPORTIONAL_TO_MANA = enum.auto()
+    PROPORTIONAL_TO_MANA = enum.auto() # TFL: causes_mahir_death
     CAN_DESTROY_LARGE_OBJECTS = enum.auto()
+    # M2 only
     INSTANTANEOUS = enum.auto()
     CANNOT_HURT_OWNER = enum.auto()
     DOES_NOT_MAKE_MONSTERS_FLINCH = enum.auto()
@@ -333,6 +335,7 @@ class LightningFlags(enum.Flag):
     SCARS_GROUND = enum.auto()
     MOVES_OBJECTS = enum.auto()
     IGNORES_COLLISIONS_WITH_MODELS = enum.auto()
+    # M2 only
     HAS_TFL_COLLISION_RADIUS = enum.auto()
 
 LightningFmt = ('Lightning', [
@@ -353,9 +356,7 @@ LightningFmt = ('Lightning', [
     ('H', 'angular_limit', codec.Angle),
     ('16s', 'damage', codec.codec(ProjDmgFmt)),
     ('H', 'apparent_number_of_bolts'),
-    ('H', 'collection_reference_index'),
-    ('H', 'collection_index'),
-    ('H', 'color_table_index'),
+    ('6x', None),
 ])
 
 def tfl2sb_lpgr(tfl_header, tag_content):
@@ -413,18 +414,10 @@ def tfl2sb_proj(tfl_header, tag_content, tag_map, coll_map):
     else:
         sb_damage = tfl_damage
 
-    # 2d. Divide damage_to_velocity by two, it affects world distances
-    damage = sb_damage._replace(
-        damage_to_velocity=int(tfl_damage.damage_to_velocity.value / 2)
-    )
-
-    # if utils.maybe_map(tfl_proj.collection_tag, coll_map) != tfl_proj.collection_tag:
-    #     print('SWAPMAP PROJ', tfl_proj.collection_tag, utils.maybe_map(tfl_proj.collection_tag, coll_map))
-
     inertia_lower_bound = tfl_proj.inertia_lower_bound.value
     inertia_delta = tfl_proj.inertia_delta.value
 
-    # TODO maybe use the heuristic in proj2info instead
+    # TODO use the heuristic in proj2info instead
     # Set dwarf's airstrike bottle (done) inertia to 0 to prevent velocity bug
     if tfl_header.tag_id == 'dw02':
         inertia_lower_bound = 0
@@ -474,7 +467,7 @@ def tfl2sb_proj(tfl_header, tag_content, tag_map, coll_map):
         maximum_safe_acceleration=tfl_proj.maximum_safe_acceleration.value,
         acceleration_detonation_fraction=tfl_proj.acceleration_detonation_fraction.value,
         use_accel=True,
-        damage=damage.value,
+        damage=sb_damage.value,
         artifact_tag=tfl_proj.artifact_tag,
         target_detonation_projectile_group_tag=tfl_proj.target_detonation_projectile_group_tag,
         geometry_tag=tfl_proj.geometry_tag,
@@ -521,14 +514,8 @@ def tfl2sb_lightning(tfl_header, tag_content):
     # Add TFL radius flag
     flags = tfl_lightning.flags | LightningFlags.HAS_TFL_COLLISION_RADIUS
 
-    # Divide damage_to_velocity by two, it affects world distances
-    tfl_damage = tfl_lightning.damage
-    damage = tfl_damage._replace(
-        damage_to_velocity=int(tfl_damage.damage_to_velocity.value / 2)
-    )
     sb_lightning = tfl_lightning._replace(
         flags=flags.value,
-        damage=damage.value,
         fade_duration=16 # 16 ticks. magic hack fix for tfl lightning
     )
     sb_full_content = sb_lightning.value
