@@ -414,9 +414,13 @@ def tfl2sb_proj(tfl_header, tag_content, tag_map, coll_map):
     else:
         sb_damage = tfl_damage
 
+    # 2d. Adjust nearby radius (in cells). Double, but engine will set to TFL=4 (M2 equiv=8) if <= 0
+    nearby_target_radius = tfl_proj.nearby_target_radius * 2
+    if nearby_target_radius <= 0:
+        nearby_target_radius = 8
+
     inertia_lower_bound = tfl_proj.inertia_lower_bound.value
     inertia_delta = tfl_proj.inertia_delta.value
-
     # TODO use the heuristic in proj2info instead
     # Set dwarf's airstrike bottle (done) inertia to 0 to prevent velocity bug
     if tfl_header.tag_id == 'dw02':
@@ -475,7 +479,7 @@ def tfl2sb_proj(tfl_header, tag_content, tag_map, coll_map):
         delay_delta=tfl_proj.delay_delta.value,
         local_projectile_group_tag=tfl_proj.local_projectile_group_tag,
 
-        nearby_target_radius=tfl_proj.nearby_target_radius * 2, # in cells, double
+        nearby_target_radius=nearby_target_radius,
 
         guided_turning_speed=0,
         exclude_nearby_target_radius=0,
