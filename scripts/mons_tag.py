@@ -760,13 +760,15 @@ def tfl2sb_attacks(tag_map, tfl_attacks, num_attacks):
             ):
                 is_missile = True
 
-            # Healing specials need the m2-only CAN_BE_USED_AGAINST_FRIENDLIES extra flag
+            # TFL non reflexive special abilities need the
+            # m2-only CAN_BE_USED_AGAINST_FRIENDLIES extra flag to
+            # match TFL behaviour
 
             # TFL jmen could waste roots by healing the ground. We're keeping this behaviour
             # for accuracy, but the "fix" is to set the CENTERED_ON_TARGET flag on the proj
             if (
                 AttackFlagTFL.IS_SPECIAL_ABILITY in tfl_attack.flags and
-                proj.damage.type == myth_projectile.DamageType.HEALING
+                AttackFlagTFL.IS_REFLEXIVE not in tfl_attack.flags
             ):
                 extra_flags |= AttackExtraFlag.CAN_BE_USED_AGAINST_FRIENDLIES
 
