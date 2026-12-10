@@ -311,7 +311,7 @@ def tfl2sb_geom(tfl_header, geom_data):
         bounds_max_z=codec.World(max(zz)),
     )
 
-    sb_full_content = sb_geom.value + geom_data[codec.data_size(GeomFmtTFL):]
+    sb_full_content = sb_geom.value + geom_data[geom.data_offset:]
     sb_header = myth_headers.tfl2sb(tfl_header, sb_full_content)
     return (sb_header, sb_full_content)
 
