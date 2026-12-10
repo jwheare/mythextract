@@ -2238,6 +2238,13 @@ def tfl2sb_actions(tfl_header, actions, marker_entries, markers, index_palette, 
                 'name': 'ulod',
                 'elements': [1],
             })
+        if action['type'] == 'ligh':
+            # Add the previously hardcoded lightning tower projectile tag
+            action['parameters'].append({
+                'type': ParamType.PROJECTILE,
+                'name': 'proj',
+                'elements': ['toli']
+            })
         if action['type'] == 'knot':
             # Add a centerpoint to KNOT actions if they don't already have one
             m_count = 0
