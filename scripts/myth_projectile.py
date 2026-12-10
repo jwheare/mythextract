@@ -518,9 +518,29 @@ def tfl2sb_lightning(tfl_header, tag_content):
     # Add TFL radius flag
     flags = tfl_lightning.flags | LightningFlags.HAS_TFL_COLLISION_RADIUS
 
+    # Divide non monster affecting damage values by two, they get
+    # applied twice as often on the landscape in M2.
+    # This damage will only apply to scenery/projectiles (and thus their velocity)
+    tfl_damage = tfl_lightning.damage
+    damage_lower_bound = tfl_damage.damage_lower_bound.value
+    damage_delta = tfl_damage.damage_delta.value - 1
+    if DamageFlags.DOES_NOT_AFFECT_MONSTERS in tfl_damage.flags:
+        damage_lower_bound /= 2
+        damage_delta /= 2
+    # 16 ticks ensures equivalent number of points as TFL, but we don't want to set it
+    # on secondary lightning because that results in it detonating when dropped on
+    # hard death. We're just identifying it by damage type but could go through the
+    # projectile group instead if needed
+    # MONS->PRGR->PROJ->LIGH
+    fade_duration = 0 if tfl_damage.type == DamageType.NONE else 16
+    damage = tfl_damage._replace(
+        damage_lower_bound=int(damage_lower_bound),
+        damage_delta=int(damage_delta + 1)
+    )
     sb_lightning = tfl_lightning._replace(
         flags=flags.value,
-        fade_duration=16 # 16 ticks. magic hack fix for tfl lightning
+        damage=damage.value,
+        fade_duration=fade_duration
     )
     sb_full_content = sb_lightning.value
     return (sb_header, sb_full_content)
