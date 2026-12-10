@@ -23,6 +23,7 @@ DEBUG = (os.environ.get('DEBUG') == '1')
 DEBUG_ACTIONS = (os.environ.get('DEBUG_ACTIONS') == '1')
 DEBUG_MARKERS = (os.environ.get('DEBUG_MARKERS') == '1')
 FIX_INVIS_OBS = (os.environ.get('FIX_INVIS_OBS') == '1')
+STOCK = (os.environ.get('STOCK') == '1')
 
 MESH_HEADER_SIZE = 1024
 ACTION_HEAD_SIZE = 64
@@ -2305,6 +2306,8 @@ def tfl2sb_mesh(tfl_header, tag_content, tag_map, coll_map=None):
 
     extra_flags = ExtraFlags(0)
     flags = MeshFlags(tfl_mesh_header.flags.value & SHARED_MESH_FLAG_MASK)
+    if STOCK:
+        flags |= MeshFlags.USES_VTFL
     if MeshFlagsTFL.CUSTOM in tfl_mesh_header.flags:
         flags |= MeshFlags.CUSTOM
     if MeshFlagsTFL.SINGLE_PLAYER_MAP in tfl_mesh_header.flags:
@@ -2422,9 +2425,15 @@ def tfl2sb_mesh(tfl_header, tag_content, tag_map, coll_map=None):
 
     # Convert cutscenes
     mesh_cutscenes = []
-    cutscene_pregame = tfl2sb_cutscene(
-        tfl_mesh_header.cutscene_tag_pregame, tag_map, mesh_cutscenes
-    )
+
+
+    if STOCK and tfl_header.tag_id == '00tm':
+        # Add the prologue cutscene to the training map
+        cutscene_pregame = tfl2sb_cutscene('00pr', tag_map, mesh_cutscenes)
+    else:
+        cutscene_pregame = tfl2sb_cutscene(
+            tfl_mesh_header.cutscene_tag_pregame, tag_map, mesh_cutscenes
+        )
     cutscene_success = tfl2sb_cutscene(
         tfl_mesh_header.cutscene_tag_success, tag_map, mesh_cutscenes
     )
