@@ -2203,8 +2203,70 @@ def follow_action_link(action, actions, param_name):
 
     return the_param
 
-def tfl2sb_actions(tfl_header, actions, marker_entries, markers, index_palette, tag_map):
+def cell_is_impassable(cell):
+    t0, t1 = cell.terrain_type
+    impass = [MeshCellTerrain.WALKING_IMPASSABLE, MeshCellTerrain.FLYING_IMPASSABLE]
+    if t0 in impass and t0 in impass:
+        return True
+    return False
+
+def tfl2sb_actions(
+    tfl_header, dimensions, actions,
+    marker_entries, markers, index_palette,
+    mesh_cells, tag_map
+):
+    width, height = dimensions
+    edge_radius = 3.875
+    m2_edge_radius = edge_radius/2
     for action in actions.values():
+        # Adjust world points within the TFL mesh edge radius to be within the M2 radius
+        problems = []
+        for param in action['parameters']:
+            if param['type'] == ParamType.WORLD_POINT_2D:
+                for i in range(len(param['elements'])):
+                    (x, y) = param['elements'][i]
+                    new_x = x
+                    new_y = y
+                    x_diff = 0
+                    y_diff = 0
+                    if x < edge_radius and x >= m2_edge_radius:
+                        diff = edge_radius - x
+                        new_x = m2_edge_radius - (diff / 2)
+                        x_diff = -1
+                    if x >= (width - edge_radius) and x < (width - m2_edge_radius):
+                        diff = x - (width - edge_radius)
+                        new_x = (width - m2_edge_radius) + (diff / 2)
+                        x_diff = 1
+                    if y < edge_radius and y >= m2_edge_radius:
+                        diff = edge_radius - y
+                        new_y = m2_edge_radius - (diff / 2)
+                        y_diff = -1
+                    if y >= (height - edge_radius) and y < (height - m2_edge_radius):
+                        diff = y - (height - edge_radius)
+                        new_y = (height - m2_edge_radius) + (diff / 2)
+                        y_diff = 1
+                    if x != new_x or y != new_y:
+                        # For points that aren't a polygon, assume movement/rout related
+                        # We need to make sure the edge cell is passable, but only if the next cell also is
+                        # These would have been a single cell in TFL but need to be modified to allow
+                        # the mesh edge radius is reachable.
+                        if param['name'] != 'poly':
+                            (alt, new_cell) = mesh_cells[int(new_y)][int(new_x)]
+                            next_x = utils.clamp(int(new_x+x_diff), 0, width - 1)
+                            next_y = utils.clamp(int(new_y+y_diff), 0, height -1)
+                            if next_x != int(new_x) or next_y != int(new_y):
+                                (_, next_cell) = mesh_cells[next_y][next_x]
+                                if cell_is_impassable(new_cell) and cell_is_impassable(next_cell):
+                                    print(f"PASSABLE_ROUTS {tfl_header.tag_id} [{tfl_header.name}] {action['type'].upper()}.{param['name']} {action['name']}", new_x, new_y)
+                                    mesh_cells[int(new_y)][int(new_x)] = (alt, new_cell._replace_raw(
+                                        terrain_type=(MeshCellTerrain.GRASS, MeshCellTerrain.GRASS)
+                                    ))
+                        param['elements'][i] = (new_x, new_y)
+                        problems.append(param['name'])
+        if DEBUG and problems:
+            for param in list(set(problems)):
+                print(f"MESH_EDGE_POSITION_FIXED {tfl_header.tag_id} [{tfl_header.name}] {action['type'].upper()}.{param} {action['name']}")
+
         if FIX_INVIS_OBS and action['type'] == 'ctrl':
             # Detect deleted invisible observers and add the ignor
             if 'invisible observer' in action['name']:
@@ -2340,7 +2402,9 @@ def tfl2sb_mesh(tfl_header, tag_content, tag_map, coll_map=None):
     # Convert map actions
     print('- converting map actions')
     tfl2sb_actions(
-        tfl_header, actions, marker_entries, markers, index_palette, tag_map
+        tfl_header, mesh_dimensions(2, tfl_mesh_header), actions,
+        marker_entries, markers, index_palette,
+        sb_mesh_cells, tag_map
     )
 
     # Encode mesh cells
