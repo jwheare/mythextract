@@ -2254,44 +2254,59 @@ def tfl2sb_actions(
             if param['type'] == ParamType.WORLD_POINT_2D:
                 for i in range(len(param['elements'])):
                     (x, y) = param['elements'][i]
+                    if x < 0 or y < 0 or x > (width - 1) or y > (height - 1):
+                        continue
                     new_x = x
                     new_y = y
                     x_diff = 0
                     y_diff = 0
-                    if x < edge_radius and x >= m2_edge_radius:
-                        diff = edge_radius - x
-                        new_x = m2_edge_radius - (diff / 2)
+                    x_threshold = width - edge_radius
+                    x_threshold_m2 = width - m2_edge_radius
+                    y_threshold = height - edge_radius
+                    y_threshold_m2 = height - m2_edge_radius
+                    if x < edge_radius:
+                        if x >= m2_edge_radius:
+                            diff = edge_radius - x
+                            new_x = m2_edge_radius - (diff / 2)
                         x_diff = -1
-                    if x >= (width - edge_radius) and x < (width - m2_edge_radius):
-                        diff = x - (width - edge_radius)
-                        new_x = (width - m2_edge_radius) + (diff / 2)
+                    if x >= x_threshold:
+                        if x < x_threshold_m2:
+                            diff = x - x_threshold
+                            new_x = x_threshold_m2 + (diff / 2)
                         x_diff = 1
-                    if y < edge_radius and y >= m2_edge_radius:
-                        diff = edge_radius - y
-                        new_y = m2_edge_radius - (diff / 2)
+                    if y < edge_radius:
+                        if y >= m2_edge_radius:
+                            diff = edge_radius - y
+                            new_y = m2_edge_radius - (diff / 2)
                         y_diff = -1
-                    if y >= (height - edge_radius) and y < (height - m2_edge_radius):
-                        diff = y - (height - edge_radius)
-                        new_y = (height - m2_edge_radius) + (diff / 2)
+                    if y >= y_threshold:
+                        if y < y_threshold_m2:
+                            diff = y - y_threshold
+                            new_y = y_threshold_m2 + (diff / 2)
                         y_diff = 1
                     if x != new_x or y != new_y:
-                        # For points that aren't a polygon, assume movement/rout related
-                        # We need to make sure the edge cell is passable, but only if the next cell also is
-                        # These would have been a single cell in TFL but need to be modified to allow
-                        # the mesh edge radius is reachable.
-                        if param['name'] != 'poly':
-                            (alt, new_cell) = mesh_cells[int(new_y)][int(new_x)]
-                            next_x = utils.clamp(int(new_x+x_diff), 0, width - 1)
-                            next_y = utils.clamp(int(new_y+y_diff), 0, height -1)
-                            if next_x != int(new_x) or next_y != int(new_y):
-                                (_, next_cell) = mesh_cells[next_y][next_x]
-                                if cell_is_impassable(new_cell) and cell_is_impassable(next_cell):
-                                    print(f"PASSABLE_ROUTS {tfl_header.tag_id} [{tfl_header.name}] {action['type'].upper()}.{param['name']} {action['name']}", new_x, new_y)
-                                    mesh_cells[int(new_y)][int(new_x)] = (alt, new_cell._replace_raw(
-                                        terrain_type=(MeshCellTerrain.GRASS, MeshCellTerrain.GRASS)
-                                    ))
                         param['elements'][i] = (new_x, new_y)
                         problems.append(param['name'])
+
+                    # For points that aren't a polygon, assume movement/rout related
+                    # We need to make sure the edge cell is passable, but only if the next cell also is
+                    # These would have been a single cell in TFL but need to be modified to allow
+                    # the mesh edge radius is reachable.
+                    # if action['name'] == 'villagers rout':
+                    #     breakpoint()
+                    if param['name'] != 'poly' and (x_diff != 0 or y_diff != 0):
+                        cell_x = utils.clamp(int(new_x), 1, width - 2)
+                        cell_y = utils.clamp(int(new_y), 1, height - 2)
+                        (alt, cell) = mesh_cells[cell_y][cell_x]
+                        next_x = cell_x + x_diff
+                        next_y = cell_y + y_diff
+                        if next_x != cell_x or next_y != cell_y:
+                            (_, next_cell) = mesh_cells[next_y][next_x]
+                            if cell_is_impassable(cell) and cell_is_impassable(next_cell):
+                                print(f"PASSABLE_ROUTS {tfl_header.tag_id} [{tfl_header.name}] {action['type'].upper()}.{param['name']} {action['name']}", new_x, new_y)
+                                mesh_cells[cell_y][cell_x] = (alt, cell._replace_raw(
+                                    terrain_type=(MeshCellTerrain.GRASS, MeshCellTerrain.GRASS)
+                                ))
         if DEBUG and problems:
             for param in list(set(problems)):
                 print(f"MESH_EDGE_POSITION_FIXED {tfl_header.tag_id} [{tfl_header.name}] {action['type'].upper()}.{param} {action['name']}")

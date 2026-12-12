@@ -469,6 +469,8 @@ def read_tags(root_dir):
 # - Fixed hold duration on eblis stone in The Last Battle. Balor will no longer be able to jink out of the hold prematurely
 # - Restored initial bloody bouncing Balor head on The Great Devoid
 # - Restored hovering Total Codex on Homecoming
+# - Restored a removed stalagtite Smiths of Muirthemne and restored all stalagtite heights
+# - Heart of the Stone bridge now behaves as it did in TFL
 
 
 if __name__ == "__main__":
