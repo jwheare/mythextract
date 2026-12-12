@@ -2144,6 +2144,24 @@ def tfl2sb_model_marker(mesh_cells, entries, marker, index_palette, tag_map, mod
         bounds[2] = max(bounds[2], cx)
         bounds[3] = max(bounds[3], cy)
 
+    for b in model_bounds:
+        if (
+            bounds[0] >= b[0] and
+            bounds[2] <= b[2] and
+            bounds[1] >= b[1] and
+            bounds[3] <= b[3]
+        ):
+            same_bounds = (
+                b[0] == bounds[0] and b[1] == bounds[1] and
+                b[2] == bounds[2] and b[3] == bounds[3]
+            )
+            print('MODEL_OVERLAP',
+                model_header.tag_id, model_header.name,
+                marker.id, marker.pos_x, marker.pos_y, marker.pos_z,
+                same_bounds
+            )
+            if same_bounds:
+                return None
 
     model_bounds.append(tuple(bounds))
 
@@ -2161,11 +2179,15 @@ def tfl2sb_markers(mesh_cells, entries, markers, index_palette, tag_map, is_solo
             entries[idx] = new_entry
 
     model_bounds = []
+    to_remove = []
     for idx in range(len(markers)):
         marker = markers[idx]
         if marker.type == MarkerType.MODEL:
             new_marker = tfl2sb_model_marker(mesh_cells, entries, marker, index_palette, tag_map, model_bounds)
-            markers[idx] = new_marker
+            if new_marker is None:
+                to_remove.append(idx)
+            else:
+                markers[idx] = new_marker
         else:
             height_mesh = mesh_height(2, mesh_cells, marker.pos_x, marker.pos_y)
             if marker.pos_z < height_mesh or marker.type in [
@@ -2183,6 +2205,8 @@ def tfl2sb_markers(mesh_cells, entries, markers, index_palette, tag_map, is_solo
                 height=int(h * codec.WORLD_POINT_SF)
             )
             markers[idx] = new_marker
+    for idx in to_remove:
+        del markers[idx]
 
     return model_bounds
 

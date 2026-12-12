@@ -455,6 +455,7 @@ def read_tags(root_dir):
 # - TFL lightning converted to M2 needs a fade duration above 16 ticks to look like it did in TFL. However, TFL fetch drop secondary lightning on hard death, and this ends up erroneously arcing to nearby units. We detect this by checking for damage type = none and set the fade duration back to 0 for converted secondary lightning.
 # - The lightning tags in myth don't directly cause damage to monsters. This is done by the lightning projectile. The lightning tag damage is instead only applied to scenery and projectiles which in turn applies a velocity. However, in M2, this is applied twice as much, so we divide the damage in lightning tags by 2 to ensure that e.g. carpet bombing velocity is in line with how it behaved in TFL.
 # Due to the way a unit is detected at the edge of the mesh, and the differences in cell density between TFL and M2, some units that are scripted to move off the mesh (e.g. by a ROUT or MOVE map action) will instead just stick around at the mesh edge. We adjust these positions so they move closer to the edge, and also remove any impassable terrain flags that would have prevented them from reaching their corect position. Notable examples here include the Trow rout on Shadow of the Mountain and the fleeing villagers on Crow's Bridge.
+# In TFL you could place overlapping models on top of each other and the game would still display them. M2 is more strict about this and removes all overlapping models. TFL has two examples of these in the Homecoming cathedral and a stalagtite near a tower on Smiths of Muirthemne. The extra models are exact duplicates, so we detect and remove them. For models that don't perfectly overlap, we will just show a warning.
 
 ### Improvements
 # - Rather than being adapted and hand-ported, this version is a completely automated conversion from the original TFL tags. Differences between the two engines have been meticulously compared by consulting the source code of both games. Any modifications required during conversion have been made with careful code interventions rather than by hand, to match TFL behaviour as closely as possible. There are no eyeballed changes. However, there are some hard limitations of Myth 2's engine that result in some caveats, but workarounds for all have been devised.
@@ -462,12 +463,12 @@ def read_tags(root_dir):
 # - Restored missing hue changes to Ghols on The Watcher
 # - Corrected hues on archers
 # - Restore random size varation to units
-# - Correct villager size
-# - Correct target dummy size
+# - Correct various sizes: villagers, target dummies, trees
 # - Remove erroneous death sound from shades
 # - Removed terrain creche from Across the Gjol. Your archers can now be chased out of your control if they ignore the order to hold their ground
 # - Fixed hold duration on eblis stone in The Last Battle. Balor will no longer be able to jink out of the hold prematurely
 # - Restored initial bloody bouncing Balor head on The Great Devoid
+# - Restored hovering Total Codex on Homecoming
 
 
 if __name__ == "__main__":

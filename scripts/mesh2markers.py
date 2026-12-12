@@ -95,8 +95,11 @@ def print_markers(game_version, mesh_tag_location, mesh_tag_data, tags, data_map
                     f'{flags}'
                     f'{difficulty}'
                     f'{scen_info}'
-                    f'yaw={marker['yaw']:.2f} '
+                    f'velocity=({marker['velocity_i']}, '
+                    f'{marker['velocity_j']}, '
+                    f'{marker['velocity_k']}) '
                     f'pitch={marker['pitch']:.2f} '
+                    f'yaw={marker['yaw']:.2f} '
                     f'height={marker['height']:.2f} '
                     f'pos={[round(po, 2) for po in marker['pos']]} '
                 )

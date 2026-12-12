@@ -178,6 +178,9 @@ class _ListPacker:
     def __setitem__(self, index, value):
         self.items[index] = value
 
+    def __delitem__(self, index):
+        del self.items[index]
+
     def __repr__(self):
         return f'{self.__class__.__name__}({self.items})'
 
@@ -248,6 +251,9 @@ class _ListCodec:
 
     def __setitem__(self, index, value):
         self.items[index] = value
+
+    def __delitem__(self, index):
+        del self.items[index]
 
     def __repr__(self):
         return f'{self.__class__.__name__}({self.items})'
