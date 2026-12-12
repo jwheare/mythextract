@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 import enum
+import os
 
 import myth_headers
 import codec
 import loadtags
 import utils
+
+DEBUG = (os.environ.get('DEBUG') == '1')
 
 class ObjeFlags(enum.Flag):
     DRAW_SELECTION_BOX = enum.auto()
@@ -240,7 +243,8 @@ def make_obje(new_obje_tag, tag_map, name, obje_tag_id=None):
         obje_tag_id = loadtags.unique_tag_id(
             tag_map, tag_type_key, myth_headers.generate_tag_id(name_str)
         )
-    print('- OBJE: ', utils.crc_32(new_obje_tag_content), obje_tag_id, name_str)
+    if DEBUG:
+        print('- OBJE: ', utils.crc_32(new_obje_tag_content), obje_tag_id, name_str)
     obje_tag_header = myth_headers.create_tag_header(
         b'obje', obje_tag_id, name, len(new_obje_tag_content)
     )
@@ -350,7 +354,8 @@ def match_proj_obje(
 
     for obj_id, (obj_name, obj) in PROJ_PRESETS.items():
         if obj.value == new_obje_tag.value:
-            print('+ OBJE: ', utils.crc_32(obj.value), obj_id, codec.decode_string(obj_name))
+            if DEBUG:
+                print('+ OBJE: ', utils.crc_32(obj.value), obj_id, codec.decode_string(obj_name))
             return obj_id
 
     # No match, create
@@ -390,7 +395,8 @@ def match_scen_obje(
 
     for obj_id, (obj_name, obj) in SCEN_PRESETS.items():
         if obj.value == new_obje_tag.value:
-            print('+ OBJE: ', utils.crc_32(obj.value), obj_id, codec.decode_string(obj_name))
+            if DEBUG:
+                print('+ OBJE: ', utils.crc_32(obj.value), obj_id, codec.decode_string(obj_name))
             return obj_id
 
     # No match, create

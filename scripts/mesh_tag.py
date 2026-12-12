@@ -1327,16 +1327,19 @@ def tfl2sb_cells(tfl_mesh_header, tfl_mesh_rows, tfl_tag_data):
                 height=int(height_d),
             )))
 
-        print('.', end='', flush=True)
+        if DEBUG:
+            print('.', end='', flush=True)
         sb_rows.append(sb_row0)
         sb_rows.append(sb_row1)
 
-    print()
+    if DEBUG:
+        print()
     # TODO postprocess the mesh properly for:
     # CELL_IS_NOT_RENDERED?
 
     # Postprocess vertex media flags
-    print('- postproces mesh cells')
+    if DEBUG:
+        print('- postproces mesh cells')
     media_0 = MeshCellFlag.CELL_TRIANGLE0_IS_MEDIA
     media_1 = MeshCellFlag.CELL_TRIANGLE1_IS_MEDIA
     cell_any_media = (media_0 | media_1)
@@ -1455,8 +1458,10 @@ def tfl2sb_cells(tfl_mesh_header, tfl_mesh_rows, tfl_tag_data):
                 normal0=norm0,
                 normal1=norm1,
             ))
-        print('.', end='', flush=True)
-    print()
+        if DEBUG:
+            print('.', end='', flush=True)
+    if DEBUG:
+        print()
     return sb_rows
 
 def lod_detail_flag(i):
@@ -2345,16 +2350,20 @@ def tfl2sb_mesh(tfl_header, tag_content, tag_map, coll_map=None):
     # 1. Parse TFL content
     tfl_tag_data = tfl_header.value + tag_content
     tfl_mesh_header = parse_header_version(1, tfl_tag_data)
-    print('- parse mesh cells');
+    if DEBUG:
+        print('- parse mesh cells');
     (tfl_mesh_cells, cells_hash) = parse_mesh_cells(1, tfl_mesh_header, tfl_tag_data)
-    print('- parse map actions');
+    if DEBUG:
+        print('- parse map actions');
     (actions, _) = parse_map_actions(tfl_mesh_header, tfl_tag_data)
-    print('- parse markers');
+    if DEBUG:
+        print('- parse markers');
     (marker_entries, markers, index_palette) = parse_markers_raw(tfl_mesh_header, tfl_tag_data)
 
     # 2. Convert to SB and set offsets
     # Convert mesh cells
-    print('- convert mesh cells');
+    if DEBUG:
+        print('- convert mesh cells');
     sb_mesh_cells = tfl2sb_cells(tfl_mesh_header, tfl_mesh_cells, tfl_tag_data)
 
     # submesh dimensions don't change, they get scaled differently
@@ -2394,13 +2403,15 @@ def tfl2sb_mesh(tfl_header, tag_content, tag_map, coll_map=None):
     is_solo = MeshFlags.SINGLE_PLAYER_MAP in flags
 
     # Convert marker positions
-    print('- converting markers')
+    if DEBUG:
+        print('- converting markers')
     model_bounds = tfl2sb_markers(
         sb_mesh_cells, marker_entries, markers, index_palette, tag_map, is_solo
     )
 
     # Convert map actions
-    print('- converting map actions')
+    if DEBUG:
+        print('- converting map actions')
     tfl2sb_actions(
         tfl_header, mesh_dimensions(2, tfl_mesh_header), actions,
         marker_entries, markers, index_palette,
@@ -2408,7 +2419,8 @@ def tfl2sb_mesh(tfl_header, tag_content, tag_map, coll_map=None):
     )
 
     # Encode mesh cells
-    print('- encoding mesh cells');
+    if DEBUG:
+        print('- encoding mesh cells');
     sb_tag_content = bytearray()
     encode_mesh_cells(sb_mesh_cells, sb_tag_content)
     mesh_size = len(sb_tag_content)
@@ -2478,14 +2490,15 @@ def tfl2sb_mesh(tfl_header, tag_content, tag_map, coll_map=None):
         flags=tfl_tint.flags.value
     )
 
-    # if utils.maybe_map(tfl_mesh_header.landscape_collection_tag, coll_map) != tfl_mesh_header.landscape_collection_tag:
-    #     print('SWAPMAP MESH landscape', tfl_mesh_header.landscape_collection_tag, utils.maybe_map(tfl_mesh_header.landscape_collection_tag, coll_map))
-    # if utils.maybe_map(tfl_mesh_header.overhead_map_collection_tag, coll_map) != tfl_mesh_header.overhead_map_collection_tag:
-    #     print('SWAPMAP MESH overhead', tfl_mesh_header.overhead_map_collection_tag, utils.maybe_map(tfl_mesh_header.overhead_map_collection_tag, coll_map))
-    # if utils.maybe_map(tfl_mesh_header.postgame_collection_tag, coll_map) != tfl_mesh_header.postgame_collection_tag:
-    #     print('SWAPMAP MESH postgame', tfl_mesh_header.postgame_collection_tag, utils.maybe_map(tfl_mesh_header.postgame_collection_tag, coll_map))
-    # if utils.maybe_map(tfl_mesh_header.pregame_collection_tag, coll_map) != tfl_mesh_header.pregame_collection_tag:
-    #     print('SWAPMAP MESH pregame', tfl_mesh_header.pregame_collection_tag, utils.maybe_map(tfl_mesh_header.pregame_collection_tag, coll_map))
+    # if DEBUG:
+    #     if utils.maybe_map(tfl_mesh_header.landscape_collection_tag, coll_map) != tfl_mesh_header.landscape_collection_tag:
+    #         print('SWAPMAP MESH landscape', tfl_mesh_header.landscape_collection_tag, utils.maybe_map(tfl_mesh_header.landscape_collection_tag, coll_map))
+    #     if utils.maybe_map(tfl_mesh_header.overhead_map_collection_tag, coll_map) != tfl_mesh_header.overhead_map_collection_tag:
+    #         print('SWAPMAP MESH overhead', tfl_mesh_header.overhead_map_collection_tag, utils.maybe_map(tfl_mesh_header.overhead_map_collection_tag, coll_map))
+    #     if utils.maybe_map(tfl_mesh_header.postgame_collection_tag, coll_map) != tfl_mesh_header.postgame_collection_tag:
+    #         print('SWAPMAP MESH postgame', tfl_mesh_header.postgame_collection_tag, utils.maybe_map(tfl_mesh_header.postgame_collection_tag, coll_map))
+    #     if utils.maybe_map(tfl_mesh_header.pregame_collection_tag, coll_map) != tfl_mesh_header.pregame_collection_tag:
+    #         print('SWAPMAP MESH pregame', tfl_mesh_header.pregame_collection_tag, utils.maybe_map(tfl_mesh_header.pregame_collection_tag, coll_map))
 
     # Convert cutscenes
     mesh_cutscenes = []
@@ -2653,6 +2666,7 @@ def tfl2sb_mesh(tfl_header, tag_content, tag_map, coll_map=None):
     if cmap_tag in tag_map.get('.256', {}):
         (cmap_header, cmap_tag_data) = tag_map['.256'][cmap_tag]
         new_cmap_data = myth_collection.trim_landscape_tiles(
+            tfl_header,
             cmap_tag_data,
             sb_mesh_header.submesh_width,
             sb_mesh_header.submesh_height

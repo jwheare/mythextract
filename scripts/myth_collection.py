@@ -9,6 +9,7 @@ import myth_headers
 import loadtags
 import utils
 
+DEBUG = (os.environ.get('DEBUG') == '1')
 DEBUG_COLL = (os.environ.get('DEBUG_COLL') == '1')
 DEBUG_RLE = (os.environ.get('DEBUG_RLE') == '1')
 DEBUG_CHECKSUM = (os.environ.get('DEBUG_CHECKSUM') == '1')
@@ -450,8 +451,10 @@ def zero_bitmap_padding(tag_id, data_array, coll_header, skip_rle):
             color_table, zero_padding=True
         )
         data_array[start:end] = bitmap_data
-        print('.', end='', flush=True)
-    print()
+        if DEBUG:
+            print('.', end='', flush=True)
+    if DEBUG:
+        print()
 
 def parse_bitmaps(data, coll_header, color_table):
     bitmaps = []
@@ -487,13 +490,13 @@ logical_bit_depth: {bitdata.logical_bit_depth}
             bitmaps.append((bitref.name, bitdata.width, bitdata.height, rows))
     return bitmaps
 
-def trim_landscape_tiles(tag_data, width, height):
+def trim_landscape_tiles(tfl_header, tag_data, width, height):
     coll_header = parse_collection_header(tag_data)
     if UserDataFlags.IS_COLOR_MAP in coll_header.user_data:
         bitmap_count = coll_header.bitmap_reference_count
         expected_count = int(width * height * 2)
         if bitmap_count > expected_count:
-            print(f"- trimming extra bitmaps from landscape tag: {bitmap_count} -> {expected_count}")
+            print(f"TRIM_CMAP_BITMAPS {tfl_header.tag_id} [{tfl_header.name}] {bitmap_count} -> {expected_count}")
             # Just trim the bitmap reference count, leave the data as-is
             new_coll_header = coll_header._replace_raw(
                 bitmap_reference_count=expected_count
@@ -1020,13 +1023,14 @@ def tfl2sb_collection(tfl_header, tag_content, tag_map, coll_map=None, skip_rle=
     # 2c. Fix data_size to match the actual data size
     data_size = len(sb_data) - get_offset(coll_header, 0)
     if coll_header.data_size != data_size:
-        print(
-            f'DATAMISMATCH {tfl_header.tag_id} '
-            f'orig={coll_header.data_size} '
-            f'actual={data_size} '
-            f'diff={coll_header.data_size - data_size} '
-            f'full={len(sb_data)}'
-        )
+        if DEBUG:
+            print(
+                f'DATAMISMATCH {tfl_header.tag_id} '
+                f'orig={coll_header.data_size} '
+                f'actual={data_size} '
+                f'diff={coll_header.data_size - data_size} '
+                f'full={len(sb_data)}'
+            )
         new_coll_header = coll_header._replace(data_size=data_size)
         coll_header_start = myth_headers.TAG_HEADER_SIZE
         coll_header_end = coll_header_start + coll_header.data_offset

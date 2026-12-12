@@ -56,12 +56,13 @@ def build_coll_map(coll_map):
                 SKIP_RLE[tfl_tag] = skip_rle
             if not tag_match and has_rles:
                 both.append(tfl_tag)
-    print('---')
-    print('COLL_MAP   total:', len(coll_map))
-    print('COLL_MAP skipped:', len(skipped))
-    print('COLL_MAP    rles:', len(SKIP_RLE), skipped_rles, b','.join(SKIP_RLE.keys()).decode())
-    print('COLL_MAP   colls:', len(COLL_MAP), b','.join(COLL_MAP.keys()).decode())
-    print('COLL_MAP    both:', len(both), b','.join(both).decode())
+    if DEBUG:
+        print('---')
+        print('COLL_MAP   total:', len(coll_map))
+        print('COLL_MAP skipped:', len(skipped))
+        print('COLL_MAP    rles:', len(SKIP_RLE), skipped_rles, b','.join(SKIP_RLE.keys()).decode())
+        print('COLL_MAP   colls:', len(COLL_MAP), b','.join(COLL_MAP.keys()).decode())
+        print('COLL_MAP    both:', len(both), b','.join(both).decode())
 
 def tfl_convert(
     tag_type, converter, tag_map,
@@ -75,11 +76,13 @@ def tfl_convert(
     tag_count = len(tag_map[tag_type])
     if not tag_count:
         return
-    print('TFL_CONVERTING', tag_type, tag_count)
+    if DEBUG:
+        print('TFL_CONVERTING', tag_type, tag_count)
     new_map = {}
     del_map = []
     for (tag_header, tag_data) in tag_map[tag_type].values():
-        print(tag_header.tag_type, tag_header.tag_id, tag_header.name)
+        if DEBUG:
+            print(tag_header.tag_type, tag_header.tag_id, tag_header.name)
         del_map.append(tag_header.tag_id)
         args = [tag_header, myth_headers.content(tag_data)]
         if pass_tag_map:
@@ -140,7 +143,8 @@ def convert_tfl(tag_map, cutscenes):
     tfl_convert('mons', mons_tag.tfl2sb_mons, tag_map, coll_map=True)
 
     # Fix TFL Models
-    print('Fixing TFL models');
+    if DEBUG:
+        print('Fixing TFL models');
     fix_tfl_models(tag_map)
 
     tfl_convert(
@@ -162,7 +166,7 @@ def convert_tfl(tag_map, cutscenes):
 
     # Move new_obje to obje
     tag_map['obje'] = tag_map.pop('new_obje', {})
-    if (tag_map['obje']):
+    if DEBUG and tag_map['obje']:
         print('TFL_CONVERTING', 'obje', len(tag_map['obje']))
     TFL_CONVERTED.append('obje')
 
@@ -327,7 +331,7 @@ def fix_tfl_models(tag_map):
             new_geom, new_geom_data, new_model, new_model_data, split_count
         ) = myth_model.fix_tfl_model(geom, geom_data, model, model_data)
         if split_count > 0:
-            print(f'- {model_header.name} split: {split_count}')
+            print(f'SPLIT_MODEL_EDGES {model_header.tag_id} [{model_header.name}] count: {split_count}')
 
         new_geom_header = myth_headers.normalise_tag_header(
             geom_header,
@@ -372,6 +376,7 @@ def read_tags(root_dir):
                     # 'zm26',
                     # 'zm00',
                     # 'ambu',
+                    # '12so',
                     # '03di',
                     # '09sm',
                     # 'land',
