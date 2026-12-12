@@ -24,6 +24,7 @@ TFL = (os.environ.get('TFL') == '1')
 STOCK = (os.environ.get('STOCK') == '1')
 TAGSETS_LAST = (os.environ.get('TAGSETS_LAST') == '1')
 ADDON = os.environ.get('ADDON')
+INTERFACE = os.environ.get('INTERFACE')
 CUTSCENES = (os.environ.get('CUTSCENES') == '1')
 SKIP_PROMPT = (os.environ.get('SKIP_PROMPT') == '1')
 SKIP_TFL_DEFAULT = (os.environ.get('SKIP_TFL_DEFAULT') == '1')
@@ -199,10 +200,10 @@ def main(local_folder, plugin_name, plugin_desc, output_dir):
     Build a local folder of tags into a plugin
     """
     if not plugin_name:
-        plugin_name = input(f"Choose a plugin name: ").strip().lower()
+        plugin_name = input(f"Choose a plugin name: ").strip()
 
     if not plugin_desc:
-        plugin_desc = input(f"Choose a plugin description (optional): ").strip().lower()
+        plugin_desc = input(f"Choose a plugin description (optional): ").strip()
 
     tag_map = {}
     cutscenes = []
@@ -225,6 +226,9 @@ def main(local_folder, plugin_name, plugin_desc, output_dir):
     if ADDON:
         plugin_type = myth_headers.ArchiveType.ADDON
         version = int(ADDON)
+    elif INTERFACE:
+        plugin_type = myth_headers.ArchiveType.INTERFACE
+        vesion = int(INTERFACE)
     else:
         version = plugin_flags.value
 
