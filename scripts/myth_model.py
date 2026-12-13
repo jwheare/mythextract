@@ -120,8 +120,11 @@ GeomMaterialFmt = ('GeomMaterial', [
     ('h', 'bitmap_index'),
     ('24x', None),
 ])
+class GeomFlags(enum.Flag):
+    MESH_ALIGNED = enum.auto()
+    IS_OBJECT = enum.auto() # completely fits within one cell
 GeomFmt = ('Geom', [
-    ('L', 'flags'),
+    ('L', 'flags', GeomFlags),
     ('4s', 'collection_reference_tag'),
     ('h', 'material_count'),
     ('h', 'vertex_count'),
@@ -161,7 +164,7 @@ GeomFmt = ('Geom', [
     ('28x', None),
 ])
 GeomFmtTFL = ('GeomTFL', [
-    ('L', 'flags'),
+    ('L', 'flags', GeomFlags),
     ('4s', 'collection_reference_tag'),
     ('h', 'material_count'),
     ('h', 'vertex_count'),
@@ -321,7 +324,6 @@ def fix_model_views(
     permutations = model_permutations(model, model_data)
     materials = geom_materials(geom, geom_data)
     for perm_idx, perm in enumerate(permutations):
-        # p.views
         for mat_idx, mat in enumerate(materials):
             seqs = myth_collection.parse_sequences(coll_data, coll_head)
             if mat.sequence_index > len(seqs) - 1:

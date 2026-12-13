@@ -1516,7 +1516,7 @@ def cell_height_flags(sb_rows, x, y):
     return cell.height.value, cell.flags
 
 def cell_has_model(model_bounds, x, y):
-    for (x0, y0, x1, y1) in model_bounds:
+    for (x0, y0, x1, y1, _) in model_bounds:
         if x >= x0 and x < x1 and y >= y0 and y < y1:
             return True
     return False
@@ -2115,6 +2115,7 @@ def tfl2sb_model_marker(mesh_cells, entries, marker, index_palette, tag_map, mod
         codec.World(int(new_marker.pos_y.value + min(min_y, max_y))),
         codec.World(int(new_marker.pos_x.value + max(min_x, max_x) - 1)),
         codec.World(int(new_marker.pos_y.value + max(min_y, max_y) - 1)),
+        new_marker.id
     ]
 
     # Process mesh cell flag
@@ -2145,20 +2146,24 @@ def tfl2sb_model_marker(mesh_cells, entries, marker, index_palette, tag_map, mod
         bounds[3] = max(bounds[3], cy)
 
     for b in model_bounds:
-        if (
-            bounds[0] >= b[0] and
-            bounds[2] <= b[2] and
-            bounds[1] >= b[1] and
-            bounds[3] <= b[3]
-        ):
+        x_overlap = (
+            (bounds[0] >= b[0] and bounds[0] <= b[2]) or
+            (bounds[2] >= b[0] and bounds[2] <= b[2])
+        )
+        y_overlap = (
+            (bounds[1] >= b[1] and bounds[1] <= b[3]) or
+            (bounds[3] >= b[1] and bounds[3] <= b[3])
+        )
+        if x_overlap and y_overlap:
             same_bounds = (
                 b[0] == bounds[0] and b[1] == bounds[1] and
                 b[2] == bounds[2] and b[3] == bounds[3]
             )
-            print('MODEL_OVERLAP',
+            print(
+                'MODEL_OVERLAP_DUPE_FIXED' if same_bounds else 'MODEL_OVERLAP',
                 model_header.tag_id, model_header.name,
-                marker.id, marker.pos_x, marker.pos_y, marker.pos_z,
-                same_bounds
+                new_marker.id, b[4],
+                new_marker.pos_x, new_marker.pos_y, new_marker.pos_z,
             )
             if same_bounds:
                 return None
