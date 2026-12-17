@@ -126,7 +126,9 @@ def parse_pref_file(data):
     if header.tag_id == 'netw':
         net_prefs = parse_net_pref(pref_data)
         for i, (f, val) in enumerate(net_prefs._asdict().items()):
-            if type(val) is list and len(val):
+            if f in ['color1', 'color2']:
+                print(f'{f:>16} {val}')
+            elif type(val) is list and len(val):
                 for v in val:
                     print(f'{f:<16} {v}')
             else:

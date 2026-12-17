@@ -31,6 +31,19 @@ SKIP_TFL_DEFAULT = (os.environ.get('SKIP_TFL_DEFAULT') == '1')
 MESH_MAP = os.environ.get('MESH_MAP')
 LOCAL = os.environ.get('LOCAL')
 
+
+# It uses a number of environment variables to control its behaviour.
+
+# TFL=1 converts tags from TFL to Myth 2 format during plugin creation
+# FIX_INVIS_OBS=1 automatically attempts to prevent TFL-style invisible observers from resulting in a casualty in Myth 2. The method works well for all instances in the TFL campaign, but isn't fool proof, so it's not enabled by default.
+# STOCK=1 used when converting the stock TFL meshes, replaces 3 multiplayer meshes patched by Bungie
+# DEBUG=1 prints additional verbose debug information during the conversion process
+# CUTSCENES=1 saves any cutscenes extracted from TFL moov tags into a separate folder in both smk and mov formats
+# SKIP_PROMPT=1 auto accepts the confirmation prompt before saving the final plugin 
+# LOCAL=1 writes converted tags back to a local folder instead of a plugin
+# SKIP_TFL_DEFAULT=1 skips preset object tags and other internal hardcoded tags that aren't referenced by any mesh, like postgame music and some internal effects. This is only recommended when converting back to a local
+# MESH_MAP=mauriac renames the meshes in Mauriac's Tale to ensure they're shown in the correct order in Myth 2. This flag references a source file that includes the rename map. This file needs to be edited to add more mesh name rewrites
+
 COLL_MAP = {}
 SKIP_RLE = {}
 TFL_CONVERTED = []
@@ -206,7 +219,7 @@ def main(local_folder, plugin_name, plugin_desc, output_dir):
     if not plugin_name:
         plugin_name = input(f"Choose a plugin name: ").strip()
 
-    if not plugin_desc:
+    if plugin_desc is None:
         plugin_desc = input(f"Choose a plugin description (optional): ").strip()
 
     tag_map = {}
@@ -220,8 +233,7 @@ def main(local_folder, plugin_name, plugin_desc, output_dir):
 
     add_tags(local_folder, tag_map)
     if TFL:
-        if STOCK:
-            build_coll_map(tfl2sb_collection_map.MAP)
+        build_coll_map(tfl2sb_collection_map.MAP)
         if not SKIP_TFL_DEFAULT:
             add_default_tfl_tags(tag_map)
         convert_tfl(tag_map, cutscenes)
@@ -330,7 +342,7 @@ def fix_tfl_models(tag_map):
         (
             new_geom, new_geom_data, new_model, new_model_data, split_count
         ) = myth_model.fix_tfl_model(geom, geom_data, model, model_data)
-        if split_count > 0:
+        if DEBUG and split_count > 0:
             print(f'SPLIT_MODEL_EDGES {model_header.tag_id} [{model_header.name}] count: {split_count}')
 
         new_geom_header = myth_headers.normalise_tag_header(
@@ -404,8 +416,6 @@ def read_tags(root_dir):
 # what we might have to do is remove lightning projectiles from any death projectile groups if the fade duration was 0
 # or set fade_duration to 0 if damage type is none? (probs not)
 
-# potentially halve damage from lightning tag since it applies twice in m2
-
 # mesh
 # - mesh lod deviation - silvermines graves. homecoming 2 knot models. possible oak rotation related bug
 # - vertex media model blocking - move to triangle media?
@@ -417,68 +427,13 @@ def read_tags(root_dir):
 # -- look into another way to make the satchel -> large object interaction on knots work
 # - solid vs impassable?
 
-# √ Done 
-# meef
-# ligh
-# amso
-# lpgr
-# unit
-# soun
-# phys
-# prgr
-# .256
-# wind
-# core
-# arti
-# obje
-# text
-# stli
-# proj
-# geom
-# mode
-# meli
-# medi
-# part
-# moov - extracted into files
-# reva - never used in tfl anyway
-
-### Caveats
-# - Water on top of hills will be set to zero height. TFL didn't have media height, so this wouldn't have behaved well in TFL anyway.
-# - Scenery vitality is approximated based on velocity values and the damage profile of a dwarf bottle. It might need tweaking. TFL had some randomness that isn't present in Myth 2.
-# - In Force Ten from Stoneheim, the World knot detonators don't support minimum cumulative damage gates, nor the satchel charge can_destroy_large_object flag. this was removed in m2, so the pylons can be destroyed by repeated molotov fire. In TFL you had to place satchels. The same applies to the ghol godhead on Sons of Myrgard. Stakes on River of Blood also are also destroyed more easily.
-# - Collection Reference and mesh global tinting uses a different method in TFL vs M2. We approximate a conversion, but it might need tweaking.
-# - If you have issues with solid scenery interfering with pathfinding, preventing units from getting close, try shrinking the sprite bounding box in the sequence editor. Notable examples of this are the destructible "world knot core" objects.
-# - Some TFL levels added an "invisible observer" this was just a unit that was deleted from the map by scripting. This results in a Casualty in M2. If you convert with the FIX_INVIS_OBS flag, CTRL actions with the string "invisible observer" in their name that set the "dele" flag, will also get an "igno" flag set (and a message is logged). This prevents the Casualty message. A proper fix would be to add a real observer class unit but this is left as an exercise for the mapmaker. This issue appears on Homecoming, Heart of the Stone, A Long Awaited Party and The Great Devoid.
-# - M2 changed how enemies respond to being attacked in some cases. The main thing this affects is whether melee units will move to attack when hit with a dispersal dream (which is itself marked as a melee attack). This can be seen at the end of Out of the Barrier when alric hits the myrms. In TFL they responded by attacking, but in the conversion they do not. M2 added an additional activation range check when responding to melee attack that prevents them counter-attacking. Rather than adjusting the range across the board, a situational workaround for scripted events could be to move units closer when issuing a dispersal dream attack, or scripting the enemies to attack directly. No automatic changes are made in the conversion to address this.
-# - A bug in M2 with certain scaled projectiles that are created via detonation projectile groups at position 0-0 or with the "is central" flag is apparent in the dwarven pathfinder signal grenade. After the smoke goes out, the dormant bottle flies up into the sky. The workaround is to set *inertia* on the projectile to 0-0. This is applied selectively to the dw02 [dwarf's airstrike bottle (done)] projectile
-# - Fetch secondary lightning in TFL often doesn't hit other units but instead hits the original target of the lightning strike (unless it's a small unit). This is due to the fact that the secondary lightning projectiles are spawned inside of the primary targeted monster's object. In M2 changes to the collision code mean that lightning projectiles that spawn inside a monster's object will ignore that and keep going, which results in secondary lightning being much more common in M2 than TFL. This is notable on The Last Battle where getting too close to Alric at the final confrontation is much riskier.
-# - TFL lightning converted to M2 needs a fade duration above 16 ticks to look like it did in TFL. However, TFL fetch drop secondary lightning on hard death, and this ends up erroneously arcing to nearby units. We detect this by checking for damage type = none and set the fade duration back to 0 for converted secondary lightning.
-# - The lightning tags in myth don't directly cause damage to monsters. This is done by the lightning projectile. The lightning tag damage is instead only applied to scenery and projectiles which in turn applies a velocity. However, in M2, this is applied twice as much, so we divide the damage in lightning tags by 2 to ensure that e.g. carpet bombing velocity is in line with how it behaved in TFL.
-# Due to the way a unit is detected at the edge of the mesh, and the differences in cell density between TFL and M2, some units that are scripted to move off the mesh (e.g. by a ROUT or MOVE map action) will instead just stick around at the mesh edge. We adjust these positions so they move closer to the edge, and also remove any impassable terrain flags that would have prevented them from reaching their corect position. Notable examples here include the Trow rout on Shadow of the Mountain and the fleeing villagers on Crow's Bridge.
-# In TFL you could place overlapping models on top of each other and the game would still display them. M2 is more strict about this and removes all overlapping models. TFL has two examples of these in the Homecoming cathedral and a stalagtite near a tower on Smiths of Muirthemne. The extra models are exact duplicates, so we detect and remove them. For models that don't perfectly overlap, we will just show a warning.
-
-### Improvements
-# - Rather than being adapted and hand-ported, this version is a completely automated conversion from the original TFL tags. Differences between the two engines have been meticulously compared by consulting the source code of both games. Any modifications required during conversion have been made with careful code interventions rather than by hand, to match TFL behaviour as closely as possible. There are no eyeballed changes. However, there are some hard limitations of Myth 2's engine that result in some caveats, but workarounds for all have been devised.
-## Notable accuracy improvements over previous ports include:
-# - Restored missing hue changes to Ghols on The Watcher
-# - Corrected hues on archers
-# - Restore random size varation to units
-# - Correct various sizes: villagers, target dummies, trees
-# - Remove erroneous death sound from shades
-# - Removed terrain creche from Across the Gjol. Your archers can now be chased out of your control if they ignore the order to hold their ground
-# - Fixed hold duration on eblis stone in The Last Battle. Balor will no longer be able to jink out of the hold prematurely
-# - Restored initial bloody bouncing Balor head on The Great Devoid
-# - Restored hovering Total Codex on Homecoming
-# - Restored a removed stalagtite on Smiths of Muirthemne and restored all stalagtite heights
-
-
 if __name__ == "__main__":
     if len(sys.argv) < 2:
         print(f"Usage: python3 {sys.argv[0]} <local_folder> [<plugin_name> [<plugin_desc> [<output_dir>]]]")
         # FOUNDATION=1 ./scripts/tag2local.py tfl mesh all <plugin>
         # FIX_INVIS_OBS=1 STOCK=1 CUTSCENES=1 TFL=1 DEBUG=1 ./scripts/local2plugin.py input/tfl/tfl AllFallen "All Your Fallen Are Belong to Us" m2/plugins
         # MESH_MAP=mauriac FIX_INVIS_OBS=1 TFL=1 DEBUG=1 ./scripts/local2plugin.py input/tfl/tfl Mauriac "Sir Mauriac's Tale" m2/plugins
-        # STOCK=1 LOCAL=1 SKIP_TFL_DEFAULT=1 TFL=1 DEBUG=1 ./scripts/local2plugin.py ~/Downloads/tfl-locals tfl-locals-converted blah ~/Downloads/
+        # LOCAL=1 SKIP_TFL_DEFAULT=1 TFL=1 DEBUG=1 ./scripts/local2plugin.py ~/Downloads/tfl-locals tfl-locals-converted blah ~/Downloads/
 
         sys.exit(1)
     

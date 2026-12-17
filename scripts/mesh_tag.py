@@ -1116,7 +1116,8 @@ def mesh_alt(game_version, x, y):
 
 def cell_height(mesh_cells, x, y, include_media=False):
     if int(y) >= len(mesh_cells) or int(x) >= len(mesh_cells[0]):
-        print(f'OUT OF RANGE! {x},{y} => cells: {len(mesh_cells)} x {len(mesh_cells[0])}')
+        if DEBUG:
+            print(f'OUT OF RANGE! {x},{y} => cells: {len(mesh_cells)} x {len(mesh_cells[0])}')
         return codec.World(0)
     (_, cell) = mesh_cells[int(y)][int(x)]
     if include_media and MeshCellFlag.VERTEX_IS_MEDIA in cell.flags:
@@ -2313,8 +2314,6 @@ def tfl2sb_actions(
                     # We need to make sure the edge cell is passable, but only if the next cell also is
                     # These would have been a single cell in TFL but need to be modified to allow
                     # the mesh edge radius is reachable.
-                    # if action['name'] == 'villagers rout':
-                    #     breakpoint()
                     if param['name'] != 'poly' and (x_diff != 0 or y_diff != 0):
                         cell_x = utils.clamp(int(new_x), 1, width - 2)
                         cell_y = utils.clamp(int(new_y), 1, height - 2)
@@ -2324,7 +2323,8 @@ def tfl2sb_actions(
                         if next_x != cell_x or next_y != cell_y:
                             (_, next_cell) = mesh_cells[next_y][next_x]
                             if cell_is_impassable(cell) and cell_is_impassable(next_cell):
-                                print(f"PASSABLE_ROUTS {tfl_header.tag_id} [{tfl_header.name}] {action['type'].upper()}.{param['name']} {action['name']}", new_x, new_y)
+                                if DEBUG:
+                                    print(f"PASSABLE_ROUTS {tfl_header.tag_id} [{tfl_header.name}] {action['type'].upper()}.{param['name']} {action['name']}", new_x, new_y)
                                 mesh_cells[cell_y][cell_x] = (alt, cell._replace_raw(
                                     terrain_type=(MeshCellTerrain.GRASS, MeshCellTerrain.GRASS)
                                 ))

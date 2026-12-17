@@ -334,7 +334,8 @@ def fix_model_views(
             original_view = perm.views[mat_idx]
             if original_view > -1 and original_view >= md.number_of_views:
                 perm.views[mat_idx] = original_view % md.number_of_views
-                print(f'FIX_MODEL_VIEWS {model_header.tag_id} [{model_header.name}] perm={perm_idx} material={mat_idx} view_count={md.number_of_views} {original_view} -> {perm.views[mat_idx]}')
+                if DEBUG:
+                    print(f'FIX_MODEL_VIEWS {model_header.tag_id} [{model_header.name}] perm={perm_idx} material={mat_idx} view_count={md.number_of_views} {original_view} -> {perm.views[mat_idx]}')
 
 
     permutations_start = model.data_offset + model.permutations_offset

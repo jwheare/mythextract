@@ -496,7 +496,8 @@ def trim_landscape_tiles(tfl_header, tag_data, width, height):
         bitmap_count = coll_header.bitmap_reference_count
         expected_count = int(width * height * 2)
         if bitmap_count > expected_count:
-            print(f"TRIM_CMAP_BITMAPS {tfl_header.tag_id} [{tfl_header.name}] {bitmap_count} -> {expected_count}")
+            if DEBUG:
+                print(f"TRIM_CMAP_BITMAPS {tfl_header.tag_id} [{tfl_header.name}] {bitmap_count} -> {expected_count}")
             # Just trim the bitmap reference count, leave the data as-is
             new_coll_header = coll_header._replace_raw(
                 bitmap_reference_count=expected_count

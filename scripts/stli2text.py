@@ -19,7 +19,7 @@ def main(tag_path, index):
         print(f"[{stli_header.tag_id}] {stli_header.name}")
         for i, s in enumerate(myth_headers.parse_stli(stli_text)):
             if index in [None, i]:
-                print(f"{i:>3} {codec.decode_string(s)}")
+                print(f"{i:>3} {s}")
     except UnicodeDecodeError as e:
         raise ValueError(f"Error processing binary data: {e}")
 
