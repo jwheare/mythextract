@@ -1471,7 +1471,7 @@ def lod_vis_flag(i):
 def lod_reflect_flag(i):
     return 1 << (8 + i)
 
-def recalculate_LOD(tfl_mesh_header, sb_rows, model_bounds):
+def recalculate_LOD(tfl_mesh_header, sb_rows, model_cell_bounds):
     (cells_x, cells_y) = mesh_dimensions(2, tfl_mesh_header)
     LOD_data_width = int(cells_x / 2)
     LOD_data_height = int(cells_y / 2)
@@ -1481,7 +1481,7 @@ def recalculate_LOD(tfl_mesh_header, sb_rows, model_bounds):
 
     for y in range(LOD_data_height):
         for x in range(LOD_data_width):
-            coarse_lod = calculate_LOD_for_coarse_cell(model_bounds, cells_x, cells_y, sb_rows, x, y)
+            coarse_lod = calculate_LOD_for_coarse_cell(model_cell_bounds, cells_x, cells_y, sb_rows, x, y)
             lod_values[(y * LOD_data_width) + x] = coarse_lod
 
     # Make the edges match along regions of different LOD
@@ -1515,13 +1515,13 @@ def cell_height_flags(sb_rows, x, y):
     (_, cell) = sb_rows[y][x]
     return cell.height.value, cell.flags
 
-def cell_has_model(model_bounds, x, y):
-    for (x0, y0, x1, y1, _) in model_bounds:
+def cell_has_model(model_cell_bounds, x, y):
+    for (x0, y0, x1, y1, _) in model_cell_bounds:
         if x >= x0 and x < x1 and y >= y0 and y < y1:
             return True
     return False
 
-def calculate_LOD_for_coarse_cell(model_bounds, cells_x, cells_y, sb_rows, x, y):
+def calculate_LOD_for_coarse_cell(model_cell_bounds, cells_x, cells_y, sb_rows, x, y):
     PARALLEL_CUTOFF = 128
 
     true_x = x * 2
@@ -1543,10 +1543,10 @@ def calculate_LOD_for_coarse_cell(model_bounds, cells_x, cells_y, sb_rows, x, y)
     cell7h, cell7f = cell_height_flags(sb_rows, true_x + 1, edge_y)
     cell8h, cell8f = cell_height_flags(sb_rows, true_x, edge_y)
 
-    cell0m = cell_has_model(model_bounds, true_x, true_y)
-    cell1m = cell_has_model(model_bounds, true_x + 1, true_y)
-    cell2m = cell_has_model(model_bounds, true_x + 1, true_y + 1)
-    cell3m = cell_has_model(model_bounds, true_x, true_y + 1)
+    cell0m = cell_has_model(model_cell_bounds, true_x, true_y)
+    cell1m = cell_has_model(model_cell_bounds, true_x + 1, true_y)
+    cell2m = cell_has_model(model_cell_bounds, true_x + 1, true_y + 1)
+    cell3m = cell_has_model(model_cell_bounds, true_x, true_y + 1)
 
     # Add the detail flags
     if abs(cell4h + cell0h - 2 * cell1h) > PARALLEL_CUTOFF:
@@ -2073,7 +2073,11 @@ def encode_marker_head(marker):
         pitch=marker['pitch'].value
     )
 
-def tfl2sb_model_marker(mesh_cells, entries, marker, index_palette, tag_map, model_bounds):
+def tfl2sb_model_marker(
+    tfl_header, mesh_cells,
+    entries, marker, index_palette,
+    tag_map, model_bounds, model_cell_bounds
+):
     models = tag_map.get('mode', {})
     geoms = tag_map.get('geom', {})
     entry = entries[index_palette[marker.type][marker.palette_index]]
@@ -2117,6 +2121,7 @@ def tfl2sb_model_marker(mesh_cells, entries, marker, index_palette, tag_map, mod
         codec.World(int(new_marker.pos_y.value + max(min_y, max_y) - 1)),
         new_marker.id
     ]
+    cell_bounds = bounds.copy()
 
     # Process mesh cell flag
     model_cells = myth_model.model_mesh_cells(model, myth_headers.content(model_tag_data))
@@ -2140,10 +2145,10 @@ def tfl2sb_model_marker(mesh_cells, entries, marker, index_palette, tag_map, mod
             new_cell = cell._replace_raw(flags=new_flags)
             mesh_cells[cy][cx] = (alt, new_cell)
 
-        bounds[0] = min(bounds[0], cx)
-        bounds[1] = min(bounds[1], cy)
-        bounds[2] = max(bounds[2], cx)
-        bounds[3] = max(bounds[3], cy)
+        cell_bounds[0] = min(cell_bounds[0], cx)
+        cell_bounds[1] = min(cell_bounds[1], cy)
+        cell_bounds[2] = max(cell_bounds[2], cx)
+        cell_bounds[3] = max(cell_bounds[3], cy)
 
     for b in model_bounds:
         x_overlap = (
@@ -2159,20 +2164,26 @@ def tfl2sb_model_marker(mesh_cells, entries, marker, index_palette, tag_map, mod
                 b[0] == bounds[0] and b[1] == bounds[1] and
                 b[2] == bounds[2] and b[3] == bounds[3]
             )
+            msg = ('MODEL_OVERLAP_DUPE_FIXED' if same_bounds else 'MODEL_OVERLAP')
             print(
-                'MODEL_OVERLAP_DUPE_FIXED' if same_bounds else 'MODEL_OVERLAP',
-                model_header.tag_id, model_header.name,
-                new_marker.id, b[4],
-                new_marker.pos_x, new_marker.pos_y, new_marker.pos_z,
+                f'{msg} {tfl_header.tag_id} [{tfl_header.name}] '
+                f'{model_header.tag_id} [{model_header.name}] '
+                f'{new_marker.id} / {b[4]} '
+                f'pos: ({new_marker.pos_x}, {new_marker.pos_y}, {new_marker.pos_z})'
             )
             if same_bounds:
                 return None
 
     model_bounds.append(tuple(bounds))
+    model_cell_bounds.append(tuple(cell_bounds))
 
     return new_marker
 
-def tfl2sb_markers(mesh_cells, entries, markers, index_palette, tag_map, is_solo):
+def tfl2sb_markers(
+    tfl_header, mesh_cells,
+    entries, markers, index_palette,
+    tag_map, is_solo
+):
     if not is_solo:
         for idx in range(len(entries)):
             # Just set everything to appear on all
@@ -2184,11 +2195,16 @@ def tfl2sb_markers(mesh_cells, entries, markers, index_palette, tag_map, is_solo
             entries[idx] = new_entry
 
     model_bounds = []
+    model_cell_bounds = []
     to_remove = []
     for idx in range(len(markers)):
         marker = markers[idx]
         if marker.type == MarkerType.MODEL:
-            new_marker = tfl2sb_model_marker(mesh_cells, entries, marker, index_palette, tag_map, model_bounds)
+            new_marker = tfl2sb_model_marker(
+                tfl_header, mesh_cells,
+                entries, marker, index_palette,
+                tag_map, model_bounds, model_cell_bounds
+            )
             if new_marker is None:
                 to_remove.append(idx)
             else:
@@ -2213,7 +2229,7 @@ def tfl2sb_markers(mesh_cells, entries, markers, index_palette, tag_map, is_solo
     for idx in to_remove:
         del markers[idx]
 
-    return model_bounds
+    return model_cell_bounds
 
 def follow_action_link(action, actions, param_name):
     the_param = None
@@ -2449,8 +2465,10 @@ def tfl2sb_mesh(tfl_header, tag_content, tag_map, coll_map=None):
     # Convert marker positions
     if DEBUG:
         print('- converting markers')
-    model_bounds = tfl2sb_markers(
-        sb_mesh_cells, marker_entries, markers, index_palette, tag_map, is_solo
+    model_cell_bounds = tfl2sb_markers(
+        tfl_header, sb_mesh_cells,
+        marker_entries, markers, index_palette,
+        tag_map, is_solo
     )
 
     # Convert map actions
@@ -2507,7 +2525,7 @@ def tfl2sb_mesh(tfl_header, tag_content, tag_map, coll_map=None):
         print('- media_coverage_region_size', media_coverage_region_size, len(media_coverage_region_data), len(sb_tag_content))
 
     # Convert Mesh LOD
-    mesh_LOD_data = recalculate_LOD(tfl_mesh_header, sb_mesh_cells, model_bounds)
+    mesh_LOD_data = recalculate_LOD(tfl_mesh_header, sb_mesh_cells, model_cell_bounds)
     mesh_LOD_data_size = len(mesh_LOD_data)
     mesh_LOD_data_offset = len(sb_tag_content)
     sb_tag_content += mesh_LOD_data
