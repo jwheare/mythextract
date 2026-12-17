@@ -1,3 +1,6 @@
+INFO to include with plugins
+============================
+
 This plugin was made with a TFL porting tool that's part of the mythextract suite of python command line tools available on github:
 
 https://github.com/jwheare/mythextract
@@ -26,4 +29,4 @@ Here is a list of all known conversion caveats.
 - TFL lightning converted to M2 needs a fade duration above 16 ticks to look like it did in TFL. However, TFL fetch drop secondary lightning on hard death, and this ends up erroneously arcing to nearby units. We detect this by checking for damage type = none and set the fade duration back to 0 for secondary lightning.
 - Lightning tags in myth don't directly cause damage to monsters, damage is caused by the attack's projectile tag instead. The lightning tag damage is instead only applied to scenery and projectiles which in turn applies a velocity. However, in M2, this is applied twice as much, so we divide the damage in lightning tags by 2 to ensure that e.g. carpet bombing velocity is in line with how it behaved in TFL.
 - Due to the way a unit is detected for despawning at the edge of the mesh, and the differences in cell density between TFL and M2, some units that are scripted to move off the mesh (e.g. by a ROUT or MOVE map action) will instead just stick around at the mesh edge. We adjust these positions so they move closer to the edge, and also remove any impassable terrain flags that would have prevented them from reaching their corect position. Notable examples here include the Trow rout on Shadow of the Mountain and the fleeing villagers on Crow's Bridge.
-- In TFL you could place overlapping models on top of each other and the game would still display them. M2 is more strict about this and removes all overlapping models. TFL has examples of these in the Homecoming cathedral and a stalagtite near a tower on Smiths of Muirthemne. The extra models are exact duplicates, which the tool detects removes. For models that don't perfectly overlap, a warning will be sidplayed. There is a stalagtite on Heart of the Stone where this is the case.
+- In TFL you could place overlapping models on top of each other and the game would still display them. M2 is more strict about this and removes all overlapping models. TFL has examples of these in the Homecoming cathedral and a stalagtite near a tower on Smiths of Muirthemne. The extra models are exact duplicates, which the tool detects removes. For models that don't perfectly overlap, a warning will be displayed. There is a stalagtite on Heart of the Stone where this is the case.

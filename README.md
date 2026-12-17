@@ -237,6 +237,32 @@ Script environment variables:
 * `DEAD_TAGS=1` prints tags that aren't referenced by any other tags
 * `SKIP_LOCAL=1` don't output to a local folder, useful for the dead tags check
 
+## [scripts/local2plugin.py](scripts/tag2local.py)
+
+Builds a plugin from a local folder and optionally converts TFL tags to Myth 2 format
+    
+    Usage: python3 local2plugin.py <local_folder> [<plugin_name> [<plugin_desc> [<output_dir>]]]
+
+* `local_folder`: path to a local folder (tags can be in any structure, this folder will be walked recursively)
+* `plugin_name`: name for the plugin file (prompted if not provided)
+* `plugin_desc`:  **optional** - plugin description to include in the plugin
+* `output_dir`: **optional** — defaults to `./output/local2plugin/`
+
+Script environment variables:
+* `TFL=1` converts tags from TFL to Myth 2 format during plugin creation
+* `FIX_INVIS_OBS=1` automatically attempts to prevent TFL-style invisible observers from resulting in a casualty in Myth 2. The method works well for all instances in the TFL campaign, but isn't fool proof, so it's not enabled by default.
+* `STOCK=1` used when converting the stock TFL meshes, replaces 3 multiplayer meshes patched by Bungie
+* `DEBUG=1` prints additional verbose debug information during the conversion process
+* `CUTSCENES=1` saves any cutscenes extracted from TFL moov tags into a separate folder in both smk and mov formats
+* `SKIP_PROMPT=1` auto accepts the confirmation prompt before saving the final plugin 
+* `LOCAL=1` writes converted tags back to a local folder instead of a plugin
+* `SKIP_TFL_DEFAULT=1` skips preset object tags and other internal hardcoded tags that aren't referenced by any mesh, like postgame music and some internal effects. This is only recommended when converting back to a local
+* `MESH_MAP=mauriac` renames the meshes in Mauriac's Tale to ensure they're shown in the correct order in Myth 2. This flag references a source file that includes the rename map. This file needs to be edited to add more mesh name rewrites
+
+Input directories consulted:
+* `input/tfl/tfl-default` default extra tags to include in all TFL conversions (unless `SKIP_TFL_DEFAULT` is used)
+* `input/tfl/tfl-stock` stock bungie patched meshes (if `STOCK` is specified) 
+
 # Global environment variables
 
 * `DEBUG=1` prints extra debug output

@@ -191,15 +191,14 @@ def convert_tfl(tag_map, cutscenes):
 
 def add_default_tfl_tags(tag_map):
     dirs = [
-        '../input/tfl/tfl-detail collections',
-        # Additional hard coded tags
-        # prgr.in01 - internal hold effect
-        # TODO check to make sure other internal effects are included
-        # soun.scwi - win screen (postgame music) -> muws
-        # soun.sclo - loss screen (postgame music) -> muls
-        '../input/tfl/tfl-builtin',
-        # Override tags to replace built ins for detail matching
-        '../input/tfl/tfl-override',
+        '../input/tfl/tfl-default'
+        # detail collections
+        # builtin: Additional hard coded tags
+        # - prgr.in01 - internal hold effect
+        # - TODO check to make sure other internal effects are included
+        # - soun.scwi - win screen (postgame music) -> muws
+        # - soun.sclo - loss screen (postgame music) -> muls
+        # override: tags to replace built ins for detail matching
     ]
     if STOCK:
         # TFL has 3 patched maps released in a Local
@@ -207,7 +206,7 @@ def add_default_tfl_tags(tag_map):
         # 64fx (62ri)
         # 65fx (20m2)
         # We remove the old ones in brackets below
-        dirs.append('../input/tfl/tfl-patch')
+        dirs.append('../input/tfl/tfl-stock')
     for tfl_tag_dir in dirs:
         tfl_tag_path = pathlib.Path(sys.path[0], tfl_tag_dir).resolve()
         add_tags(tfl_tag_path, tag_map)
