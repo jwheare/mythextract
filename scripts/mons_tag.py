@@ -835,8 +835,8 @@ def tfl2sb_attack(tfl_attack, extra_flags=0):
         initial_velocity_error=tfl_attack.initial_velocity_error.value,
         recovery_time=tfl_attack.recovery_time.value,
         recovery_time_experience_delta=tfl_attack.recovery_time_experience_delta.value,
-        # Not preset in TFL, empty
-        velocity_improvement_with_experience=0,
+        # Not preset in TFL, set
+        velocity_improvement_with_experience=1,
         mana_cost=0,
         extra_flags=extra_flags,
     )
