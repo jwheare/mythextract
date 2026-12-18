@@ -22,6 +22,7 @@ import utils
 DEBUG = (os.environ.get('DEBUG') == '1')
 TFL = (os.environ.get('TFL') == '1')
 STOCK = (os.environ.get('STOCK') == '1')
+MESH_VTFL = (os.environ.get('MESH_VTFL') == '1')
 TAGSETS_LAST = (os.environ.get('TAGSETS_LAST') == '1')
 ADDON = os.environ.get('ADDON')
 INTERFACE = os.environ.get('INTERFACE')
@@ -79,8 +80,8 @@ def build_coll_map(coll_map):
 
 def tfl_convert(
     tag_type, converter, tag_map,
-    pass_tag_map=True, coll_map=False, skip_rle=False,
-    cutscenes=None, name_map=None
+    pass_tag_map=True,
+    cutscenes=None, name_map=None, extra_args=[]
 ):
     TFL_CONVERTED.append(tag_type)
     if tag_type not in tag_map:
@@ -100,10 +101,8 @@ def tfl_convert(
         args = [tag_header, myth_headers.content(tag_data)]
         if pass_tag_map:
             args.append(tag_map)
-        if coll_map:
-            args.append(COLL_MAP)
-        if skip_rle:
-            args.append(SKIP_RLE)
+        if extra_args:
+            args += extra_args
         if cutscenes is not None:
             (new_header, new_content, tag_cutscenes) = converter(*args)
             cutscenes += tag_cutscenes
@@ -149,11 +148,11 @@ def convert_tfl(tag_map, cutscenes):
     tfl_convert('stli', myth_headers.tfl2sb_text, tag_map, pass_tag_map=False)
     tfl_convert('text', myth_headers.tfl2sb_text, tag_map, pass_tag_map=False)
     # Convert tags that need to see other tags
-    tfl_convert('arti', mons_tag.tfl2sb_artifact, tag_map, coll_map=True)
-    tfl_convert('core', myth_collection.tfl2sb_collection_ref, tag_map, coll_map=True)
-    tfl_convert('proj', myth_projectile.tfl2sb_proj, tag_map, coll_map=True)
-    tfl_convert('scen', myth_tags.tfl2sb_scenery, tag_map, coll_map=True)
-    tfl_convert('mons', mons_tag.tfl2sb_mons, tag_map, coll_map=True)
+    tfl_convert('arti', mons_tag.tfl2sb_artifact, tag_map, extra_args=[COLL_MAP])
+    tfl_convert('core', myth_collection.tfl2sb_collection_ref, tag_map, extra_args=[COLL_MAP])
+    tfl_convert('proj', myth_projectile.tfl2sb_proj, tag_map, extra_args=[COLL_MAP])
+    tfl_convert('scen', myth_tags.tfl2sb_scenery, tag_map, extra_args=[COLL_MAP])
+    tfl_convert('mons', mons_tag.tfl2sb_mons, tag_map, extra_args=[COLL_MAP])
 
     # Fix TFL Models
     if DEBUG:
@@ -162,7 +161,7 @@ def convert_tfl(tag_map, cutscenes):
 
     tfl_convert(
         '.256', myth_collection.tfl2sb_collection, tag_map,
-        coll_map=True, skip_rle=True)
+        extra_args=[COLL_MAP, SKIP_RLE])
 
     if STOCK:
         # Remove the patched stock netmaps
@@ -171,7 +170,7 @@ def convert_tfl(tag_map, cutscenes):
         tag_map['mesh'].pop('20m2', None)
     tfl_convert(
         'mesh', mesh_tag.tfl2sb_mesh, tag_map, 
-        coll_map=True, cutscenes=cutscenes, name_map=MESH_NAME_MAP
+        extra_args=[COLL_MAP, (STOCK or MESH_VTFL)], cutscenes=cutscenes, name_map=MESH_NAME_MAP
     )
 
     # Don't convert these now we're done with them

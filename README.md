@@ -252,6 +252,7 @@ Script environment variables:
 * `TFL=1` converts tags from TFL to Myth 2 format during plugin creation
 * `FIX_INVIS_OBS=1` automatically attempts to prevent TFL-style invisible observers from resulting in a casualty in Myth 2. The method works well for all instances in the TFL campaign, but isn't fool proof, so it's not enabled by default.
 * `STOCK=1` used when converting the stock TFL meshes, replaces 3 multiplayer meshes patched by Bungie
+* `MESH_VTFL=1` forces vTFL on for all meshes, this also applies with `STOCK=1`
 * `DEBUG=1` prints additional verbose debug information during the conversion process
 * `CUTSCENES=1` saves any cutscenes extracted from TFL moov tags into a separate folder in both smk and mov formats
 * `SKIP_PROMPT=1` auto accepts the confirmation prompt before saving the final plugin 

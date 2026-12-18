@@ -2409,7 +2409,7 @@ def tfl2sb_cutscene(cutscene_tag, tag_map, mesh_cutscenes):
     else:
         return b''
 
-def tfl2sb_mesh(tfl_header, tag_content, tag_map, coll_map=None):
+def tfl2sb_mesh(tfl_header, tag_content, tag_map, coll_map=None, vtfl=False):
     # 1. Parse TFL content
     tfl_tag_data = tfl_header.value + tag_content
     tfl_mesh_header = parse_header_version(1, tfl_tag_data)
@@ -2440,7 +2440,7 @@ def tfl2sb_mesh(tfl_header, tag_content, tag_map, coll_map=None):
 
     extra_flags = ExtraFlags(0)
     flags = MeshFlags(tfl_mesh_header.flags.value & SHARED_MESH_FLAG_MASK)
-    if STOCK:
+    if vtfl:
         flags |= MeshFlags.USES_VTFL
     if MeshFlagsTFL.CUSTOM in tfl_mesh_header.flags:
         flags |= MeshFlags.CUSTOM
