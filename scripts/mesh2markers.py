@@ -52,7 +52,7 @@ def print_markers(game_version, mesh_tag_location, mesh_tag_data, tags, data_map
             tag_type = mesh_tag.Marker2Tag.get(palette_type)
             (location, tag_header, tag_data) = loadtags.get_tag_info(tags, data_map, tag_type, tag_id)
             if tag_type and not tag_data:
-                print(palette_index, tag_type, tag_id, p_val)
+                print('MISSING_ENTRY', palette_index, tag_type, tag_id, p_val)
             scen_tag = myth_tags.parse_scenery(game_version, tag_data) if tag_type == 'scen' and tag_data else None
             # mismatch_tree = collmismatch.check_unit_collection_mismatch(game_version, tags, data_map, tag_type, tag_id)
             # if mismatch_tree:

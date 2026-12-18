@@ -20,6 +20,7 @@ DEBUG = (os.environ.get('DEBUG') == '1')
 DEAD_TAGS = (os.environ.get('DEAD_TAGS') == '1')
 SKIP_LOCAL = (os.environ.get('SKIP_LOCAL') == '1')
 FOUNDATION = (os.environ.get('FOUNDATION') == '1')
+TAG_IDS = (os.environ.get('TAG_IDS') == '1')
 
 def main(game_directory, tag_type, tag_id, plugin_names):
     """
@@ -110,7 +111,10 @@ def extract_tags(game_version, input_tag_type, input_tag_id, tags, data_map, plu
 
         if prompt(output_path):
             for (tag_header, tag_data) in all_tag_data:
-                file_path = (output_path / f'{utils.local_folder(tag_header)}/{tag_header.name}')
+                file_name = tag_header.name
+                if TAG_IDS:
+                    file_name = f'{tag_header.tag_id}-{file_name}'
+                file_path = (output_path / f'{utils.local_folder(tag_header)}/{file_name}')
                 pathlib.Path(file_path.parent).mkdir(parents=True, exist_ok=True)
 
                 with open(file_path, 'wb') as tag_file:

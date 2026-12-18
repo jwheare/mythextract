@@ -821,7 +821,10 @@ Difficulty = [
 ]
 
 def difficulty(diff):
-    return Difficulty[diff]
+    if diff > -1 and diff < len(Difficulty):
+        return Difficulty[diff]
+    print('Invalid difficulty', diff)
+    return Difficulty[0]
 
 def align(align_bytes, value):
     return (value + (align_bytes-1)) & (align_bytes * -1)
