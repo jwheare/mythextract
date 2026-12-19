@@ -1,6 +1,9 @@
 INFO to include with plugins
 ============================
 
+The latest version of this file is available at:
+https://github.com/jwheare/mythextract/blob/main/docs/TFLPort.txt
+
 This plugin was made with a TFL porting tool that's part of the mythextract suite of python command line tools available on github:
 
 https://github.com/jwheare/mythextract
@@ -30,3 +33,4 @@ Here is a list of all known conversion caveats.
 - Lightning tags in myth don't directly cause damage to monsters, damage is caused by the attack's projectile tag instead. The lightning tag damage is instead only applied to scenery and projectiles which in turn applies a velocity. However, in M2, this is applied twice as much, so we divide the damage in lightning tags by 2 to ensure that e.g. carpet bombing velocity is in line with how it behaved in TFL.
 - Due to the way a unit is detected for despawning at the edge of the mesh, and the differences in cell density between TFL and M2, some units that are scripted to move off the mesh (e.g. by a ROUT or MOVE map action) will instead just stick around at the mesh edge. We adjust these positions so they move closer to the edge, and also remove any impassable terrain flags that would have prevented them from reaching their corect position. Notable examples here include the Trow rout on Shadow of the Mountain and the fleeing villagers on Crow's Bridge.
 - In TFL you could place overlapping models on top of each other and the game would still display them. M2 is more strict about this and removes all overlapping models. TFL has examples of these in the Homecoming cathedral and a stalagtite near a tower on Smiths of Muirthemne. The extra models are exact duplicates, which the tool detects removes. For models that don't perfectly overlap, a warning will be displayed. There is a stalagtite on Heart of the Stone where this is the case.
+- Attack frequency in Myth 2 works a bit differently to TFL. A default 15 tick delay between attacks is added, and the frequency lower bound is subtracted from the delta when randomly modulating it. We account for this by subracting the default delay from each attack's recovery time, and adding on TFL's frequency lower bound. We then set the lower bound to zero so that it doesn't get subtracted again during modulation.

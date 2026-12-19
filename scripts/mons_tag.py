@@ -664,6 +664,14 @@ def tfl2sb_artifact(tfl_header, tag_content, tag_map, coll_map=None):
     # if utils.maybe_map(tfl_arti.collection_tag, coll_map) != tfl_arti.collection_tag:
     #     print('SWAPMAP ARTI', tfl_arti.collection_tag, utils.maybe_map(tfl_arti.collection_tag, coll_map))
 
+    tfl_mons_header = None
+    mons_tag = codec.decode_string(tfl_arti.monster_restriction_tag)
+    if mons_tag in tag_map['mons']:
+        (mons_header, mons_content) = tag_map['mons'][mons_tag]
+        tfl_mons_header = parse_tag(1, mons_content)
+    if not tfl_mons_header:
+        print(f'ARTI_NO_MONS {tfl_header.tag_id} [{tfl_header.name}]', mons_tag)
+
     sb_arti = codec.input_codec(ArtifactFmt)(
         # Map to existing port tag id, for detail matching
         collection_tag=utils.maybe_map(tfl_arti.collection_tag, coll_map),
@@ -679,7 +687,7 @@ def tfl2sb_artifact(tfl_header, tag_content, tag_map, coll_map=None):
         projectile_tags=tfl_arti.projectile_tags.value,
         bonus_monster_flags=tfl_arti.bonus_monster_flags,
         bonus_effect_modifiers=bonus_effect_modifiers,
-        override_attack=tfl2sb_attack(tfl_arti.override_attack).value,
+        override_attack=tfl2sb_attack(tfl_arti.override_attack, tfl_mons_header).value,
         special_ability_string_list_tag=tfl_arti.special_ability_string_list_tag,
 
         # Not in TFL tag
@@ -740,7 +748,10 @@ def get_names(tags, data_map, mons, mons_header):
 def parse_tag(game_version, data):
     return myth_headers.parse_tag(MonsTagFmtTFL if game_version == 1 else MonsTagFmt, data)
 
-def tfl2sb_attacks(tag_map, tfl_attacks, num_attacks):
+def tfl2sb_attacks(tag_map, tfl_mons_header):
+    tfl_attacks = tfl_mons_header.attacks
+    num_attacks = tfl_mons_header.number_of_attacks
+
     is_missile = False
     sb_attacks = bytearray()
     pad_attacks = MAX_ATTACKS
@@ -772,13 +783,13 @@ def tfl2sb_attacks(tag_map, tfl_attacks, num_attacks):
             ):
                 extra_flags |= AttackExtraFlag.CAN_BE_USED_AGAINST_FRIENDLIES
 
-        sb_attack = tfl2sb_attack(tfl_attack, extra_flags.value)
+        sb_attack = tfl2sb_attack(tfl_attack, tfl_mons_header, extra_flags.value)
         sb_attacks += sb_attack.value
         pad_attacks -= 1
     sb_attacks += pad_attacks * b'\0' * codec.data_size(AttackDefFmt)
     return bytes(sb_attacks), is_missile
 
-def tfl2sb_attack(tfl_attack, extra_flags=0):
+def tfl2sb_attack(tfl_attack, tfl_mons_header, extra_flags=0):
     flags = AttackFlag(tfl_attack.flags.value & SHARED_ATTACK_FLAG_MASK)
     if AttackFlagTFL.VS_GIANT_SIZED in tfl_attack.flags:
         flags |= AttackFlag.VS_GIANT_SIZED
@@ -816,6 +827,14 @@ def tfl2sb_attack(tfl_attack, extra_flags=0):
             sequences += seq.value
             pad_seqs -= 1
     sequences += pad_seqs * codec.encode_data(AttackSequenceFmt, (1, -1, 0))
+
+    # Recovery time needs conversion for Myth 2's broken implementation
+    # Removes the default 15 tick attack timer and adds the frequency lower bound
+    # which the delta is later added on to
+    recovery_time = tfl_attack.recovery_time.value - 15
+    if tfl_mons_header:
+        recovery_time += tfl_mons_header.attack_frequency_lower_bound.value
+
     return AttackDef(
         # Converted
         flags=flags.value,
@@ -833,10 +852,11 @@ def tfl2sb_attack(tfl_attack, extra_flags=0):
         # but M2 bugs mean it isn't always, resulting in over aiming dwarfs
         initial_velocity_delta=max(0, tfl_attack.initial_velocity_delta.value),
         initial_velocity_error=tfl_attack.initial_velocity_error.value,
-        recovery_time=tfl_attack.recovery_time.value,
+        recovery_time=recovery_time,
         recovery_time_experience_delta=tfl_attack.recovery_time_experience_delta.value,
-        # Not preset in TFL, set
+        # This is a multiplier, TFL didn't have it, so set to 1
         velocity_improvement_with_experience=1,
+        # Not preset in TFL, set
         mana_cost=0,
         extra_flags=extra_flags,
     )
@@ -850,9 +870,13 @@ def tfl2sb_mons(tfl_header, tag_content, tag_map, coll_map=None):
     obje_tag_id = myth_object.tfl2sb_mons_obje(tfl_header, tfl_mons_header, tag_map)
     
     # 2b. Convert attacks
-    (attacks, is_attack_missile) = tfl2sb_attacks(
-        tag_map, tfl_mons_header.attacks, tfl_mons_header.number_of_attacks
-    )
+    # Attack frequency and recovery time need conversion for Myth 2's broken
+    # implementation. Lower bound is subtracted from delta so we need to set it
+    # to 0. It gets added onto the per attack recovery time instead
+    attack_frequency_lower_bound = 0
+    attack_frequency_delta = tfl_mons_header.attack_frequency_delta.value
+
+    (attacks, is_attack_missile) = tfl2sb_attacks(tag_map, tfl_mons_header)
     flags = tfl_mons_header.flags
     is_mons_missile = tfl_mons_header.monster_class == MonsClass.MISSILE
     is_mons_giant = MonsFlag.IS_GIANT_SIZED in flags
@@ -995,8 +1019,6 @@ def tfl2sb_mons(tfl_header, tag_content, tag_map, coll_map=None):
         left_handed_fraction=tfl_mons_header.left_handed_fraction,
         number_of_attacks=tfl_mons_header.number_of_attacks,
         desired_projectile_volume=tfl_mons_header.desired_projectile_volume,
-        attack_frequency_lower_bound=tfl_mons_header.attack_frequency_lower_bound.value,
-        attack_frequency_delta=tfl_mons_header.attack_frequency_delta.value,
         maximum_ammunition_count=tfl_mons_header.maximum_ammunition_count,
         hard_death_system_shock=tfl_mons_header.hard_death_system_shock,
         flinch_system_shock=tfl_mons_header.flinch_system_shock.value,
@@ -1012,6 +1034,9 @@ def tfl2sb_mons(tfl_header, tag_content, tag_map, coll_map=None):
         # Converted
         object_tag=obje_tag_id,
         attacks=attacks,
+        attack_frequency_lower_bound=attack_frequency_lower_bound,
+        attack_frequency_delta=attack_frequency_delta,
+        use_attack_frequency=1,
 
         # Default empty values, not present in TFL
         burning_death_projectile_group_tag=all_on,
@@ -1021,7 +1046,6 @@ def tfl2sb_mons(tfl_header, tag_content, tag_map, coll_map=None):
         damage_to_propulsion=0,
         map_action_tag=all_on,
         hack_flags=0,
-        use_attack_frequency=0,
         more_hack_flags=0,
         maximum_mana=0,
         mana_recharge_rate=0,
