@@ -2376,6 +2376,22 @@ def tfl2sb_actions(
                 'name': 'proj',
                 'elements': ['toli']
             })
+        if action['type'] == 'girl':
+            # Add the timd parameter to use TFL style harass
+            has_guard = False
+            for param in action['parameters']:
+                if param['name'] == 'wayp':
+                    has_guard = True
+            if not has_guard:
+                print(f"HARASS_NO_GUARD {tfl_header.tag_id} {tfl_header.name} [{action['action_id']}] {action['name']}")
+            else:
+                if DEBUG:
+                    print(f"HARASS_GUARD {tfl_header.tag_id} {tfl_header.name} [{action['action_id']}] {action['name']}")
+            action['parameters'].append({
+                'type': ParamType.FLAG,
+                'name': 'timd',
+                'elements': [1]
+            })
         if action['type'] == 'knot':
             # Add a centerpoint to KNOT actions if they don't already have one
             m_count = 0
