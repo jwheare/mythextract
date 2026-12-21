@@ -2264,6 +2264,42 @@ def cell_is_impassable(cell):
         return True
     return False
 
+def tfl2sb_default_action_params(action):
+    for (action_type, param_name, param_type, param_values) in [
+        # Set TFL default values
+        ('mele', 'dith', ParamType.WORLD_DISTANCE, [6]),
+        ('assa', 'radi', ParamType.WORLD_DISTANCE, [50]),
+        ('foll', 'radi', ParamType.WORLD_DISTANCE, [30]),
+        ('foll', 'fora', ParamType.WORLD_DISTANCE, [1]),
+        ('obmo', 'line', ParamType.WORLD_DISTANCE, [0.125]),
+        ('plat', 'spac', ParamType.WORLD_DISTANCE, [2]),
+        ('lead', 'mrbf', ParamType.WORLD_DISTANCE, [12]),
+        ('lead', 'flra', ParamType.WORLD_DISTANCE, [4]),
+        ('girl', 'prra', ParamType.WORLD_DISTANCE, [20]),
+        ('girl', 'radi', ParamType.WORLD_DISTANCE, [20]),
+        # Add the timd parameter to use TFL style harass
+        # Note: The docs claim a guard waypoint (wayp) is needed but the code
+        # doesn't seem to back that up
+        ('girl', 'timd', ParamType.FLAG, [1]),
+        # Add the previously hardcoded lightning tower projectile tag
+        ('ligh', 'proj', ParamType.PROJECTILE, ['toli']),
+        # Add the upcoming ulod param to actually update the mesh lod
+        ('mece', 'ulod', ParamType.FLAG, [1]),
+    ]:
+        if action['type'] == action_type:
+            has_param = False
+            for param in action['parameters']:
+                if param['name'] == param_name:
+                    has_param = True
+            if not has_param:
+                if DEBUG:
+                    print(f"{action_type.upper()}_{param_name.upper()}_DEFAULT {tfl_header.tag_id} {tfl_header.name} [{action['action_id']}] {action['name']}")
+                action['parameters'].append({
+                    'type': param_type,
+                    'name': param_name,
+                    'elements': param_values
+                })
+
 def tfl2sb_actions(
     tfl_header, dimensions, actions,
     marker_entries, markers, index_palette,
@@ -2273,8 +2309,10 @@ def tfl2sb_actions(
     edge_radius = 3.875
     m2_edge_radius = edge_radius/2
     for action in actions.values():
+        tfl2sb_default_action_params(action)
+
         # Adjust world points within the TFL mesh edge radius to be within the M2 radius
-        problems = []
+        mesh_edge_points = []
         for param in action['parameters']:
             if param['type'] == ParamType.WORLD_POINT_2D:
                 for i in range(len(param['elements'])):
@@ -2311,7 +2349,7 @@ def tfl2sb_actions(
                         y_diff = 1
                     if x != new_x or y != new_y:
                         param['elements'][i] = (new_x, new_y)
-                        problems.append(param['name'])
+                        mesh_edge_points.append(param['name'])
 
                     # For points that aren't a polygon, assume movement/rout related
                     # We need to make sure the edge cell is passable, but only if the next cell also is
@@ -2331,8 +2369,8 @@ def tfl2sb_actions(
                                 mesh_cells[cell_y][cell_x] = (alt, cell._replace_raw(
                                     terrain_type=(MeshCellTerrain.GRASS, MeshCellTerrain.GRASS)
                                 ))
-        if DEBUG and problems:
-            for param in list(set(problems)):
+        if DEBUG and mesh_edge_points:
+            for param in list(set(mesh_edge_points)):
                 print(f"MESH_EDGE_POSITION_FIXED {tfl_header.tag_id} [{tfl_header.name}] {action['type'].upper()}.{param} {action['name']}")
 
         if FIX_INVIS_OBS and action['type'] == 'ctrl':
@@ -2349,6 +2387,7 @@ def tfl2sb_actions(
                         'name': 'igno',
                         'elements': [1],
                     })
+
         if action['type'] == 'mece':
             # Add extra points for M2's increased cells and center them
             for param in action['parameters']:
@@ -2363,35 +2402,21 @@ def tfl2sb_actions(
                         new_points.append((ptx0+c,   pty0+1+c))
                         new_points.append((ptx0+1+c, pty0+1+c))
                     param['elements'] = new_points
-            # Add the upcoming ulod param to actually update the mesh lod
-            action['parameters'].append({
-                'type': ParamType.FLAG,
-                'name': 'ulod',
-                'elements': [1],
-            })
-        if action['type'] == 'ligh':
-            # Add the previously hardcoded lightning tower projectile tag
-            action['parameters'].append({
-                'type': ParamType.PROJECTILE,
-                'name': 'proj',
-                'elements': ['toli']
-            })
+
         if action['type'] == 'girl':
-            # Add the timd parameter to use TFL style harass
-            has_guard = False
             for param in action['parameters']:
-                if param['name'] == 'wayp':
-                    has_guard = True
-            if not has_guard:
-                print(f"HARASS_NO_GUARD {tfl_header.tag_id} {tfl_header.name} [{action['action_id']}] {action['name']}")
-            else:
-                if DEBUG:
-                    print(f"HARASS_GUARD {tfl_header.tag_id} {tfl_header.name} [{action['action_id']}] {action['name']}")
-            action['parameters'].append({
-                'type': ParamType.FLAG,
-                'name': 'timd',
-                'elements': [1]
-            })
+                if param['name'] == 'prra' and param['type'] == ParamType.INTEGER:
+                    # prra was erroneously set to an integer in the original templates
+                    # and every instance in TFL and M2 encodes it as such. The result
+                    # is that the value is ignored, and a default value is used. So we
+                    # set the TFL default value here as it differs from the M2 one
+                    # Note: this is in addition to adding this default when it's missing
+                    # handled in tfl2sb_default_action_params
+                    if DEBUG:
+                        print(f"GIRL_PRRA_INTEGER {tfl_header.tag_id} {tfl_header.name} [{action['action_id']}] {action['name']}")
+                    param['type'] = ParamType.WORLD_DISTANCE
+                    param['elements'] = [20]
+
         if action['type'] == 'knot':
             # Add a centerpoint to KNOT actions if they don't already have one
             m_count = 0
