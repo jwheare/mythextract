@@ -615,14 +615,14 @@ def print_geom_info(geom, data):
     geom_data = myth_headers.content(data)
     
     materials = geom_materials(geom, geom_data)
-    for mat in materials:
-        print(mat)
+    for mi, mat in enumerate(materials):
+        print(mi, mat)
 
-    for surf in geom_surfaces(geom, geom_data):
-        print(surf)
+    for si, surf in enumerate(geom_surfaces(geom, geom_data)):
+        print(si, surf)
 
-    for vert in geom_vertices(geom, geom_data):
-        print(vert)
+    for vi, vert in enumerate(geom_vertices(geom, geom_data)):
+        print(vi, vert)
 
 def parse_anim(data):
     return myth_headers.parse_tag(AnimFmt, data)

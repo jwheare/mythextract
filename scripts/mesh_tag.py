@@ -2085,11 +2085,11 @@ def tfl2sb_model_marker(
     models = tag_map.get('mode', {})
     geoms = tag_map.get('geom', {})
     entry = entries[index_palette[marker.type][marker.palette_index]]
-    tag = codec.String(entry.marker_tag)
-    if tag not in models:
+    model_tag = codec.String(entry.marker_tag)
+    if model_tag not in models:
         return marker
 
-    (model_header, model_tag_data) = models[tag]
+    (model_header, model_tag_data) = models[model_tag]
     model = myth_model.parse_model(model_tag_data)
     geom_tag = codec.String(model.geometry_tag)
     if geom_tag not in geoms:
@@ -2123,7 +2123,7 @@ def tfl2sb_model_marker(
         codec.World(int(new_marker.pos_y.value + min(min_y, max_y))),
         codec.World(int(new_marker.pos_x.value + max(min_x, max_x) - 1)),
         codec.World(int(new_marker.pos_y.value + max(min_y, max_y) - 1)),
-        new_marker.id
+        new_marker
     ]
     cell_bounds = bounds.copy()
 
@@ -2131,8 +2131,8 @@ def tfl2sb_model_marker(
     model_cells = myth_model.model_mesh_cells(model, myth_headers.content(model_tag_data))
     for c in model_cells:
         rot_x, rot_y, _ = rotator(
-            (c.x + 0.5) - geom.center_x,
-            (c.y + 0.5) - geom.center_y,
+            (c.x + 0.5) - geom.center_x.value,
+            (c.y + 0.5) - geom.center_y.value,
             0,
         )
         cell_x = new_marker.pos_x + rot_x
@@ -2172,8 +2172,8 @@ def tfl2sb_model_marker(
             print(
                 f'{msg} {tfl_header.tag_id} [{tfl_header.name}] '
                 f'{model_header.tag_id} [{model_header.name}] '
-                f'{new_marker.id} / {b[4]} '
-                f'pos: ({new_marker.pos_x}, {new_marker.pos_y}, {new_marker.pos_z})'
+                f'{new_marker.id} / {b[4].id} '
+                f'pos: ({new_marker.pos_x}, {new_marker.pos_y}, {new_marker.pos_z}) '
             )
             if same_bounds:
                 return None

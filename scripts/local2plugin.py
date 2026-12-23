@@ -402,7 +402,8 @@ def read_tags(root_dir):
                     # 'juni',
                 ]
                 if len(mesh_filter) and header.tag_type == 'mesh' and header.tag_id not in mesh_filter:
-                    print('skip', header.tag_type, header.tag_id)
+                    if DEBUG:
+                        print('skip', header.tag_type, header.tag_id)
                     continue
                 tag_content = f.read()
                 tag_data = header_data + tag_content
