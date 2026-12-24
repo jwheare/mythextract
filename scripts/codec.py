@@ -252,6 +252,9 @@ class _ListCodec:
     def __setitem__(self, index, value):
         self.items[index] = value
 
+    def append(self, value):
+        self.items.append(value)
+
     def __delitem__(self, index):
         del self.items[index]
 

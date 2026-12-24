@@ -1520,7 +1520,7 @@ def cell_height_flags(sb_rows, x, y):
     return cell.height.value, cell.flags
 
 def cell_has_model(model_cell_bounds, x, y):
-    for (x0, y0, x1, y1, _) in model_cell_bounds:
+    for (x0, y0, x1, y1, _, _) in model_cell_bounds:
         if x >= x0 and x < x1 and y >= y0 and y < y1:
             return True
     return False
@@ -2079,12 +2079,14 @@ def encode_marker_head(marker):
 
 def tfl2sb_model_marker(
     tfl_header, mesh_cells,
-    entries, marker, index_palette,
-    tag_map, model_bounds, model_cell_bounds
+    entries, marker, markers, marker_idx, index_palette,
+    tag_map, model_bounds, model_cell_bounds,
+    model_map
 ):
     models = tag_map.get('mode', {})
     geoms = tag_map.get('geom', {})
-    entry = entries[index_palette[marker.type][marker.palette_index]]
+    entry_idx = index_palette[marker.type][marker.palette_index]
+    entry = entries[entry_idx]
     model_tag = codec.String(entry.marker_tag)
     if model_tag not in models:
         return marker
@@ -2097,6 +2099,7 @@ def tfl2sb_model_marker(
 
     (geom_header, geom_tag_data) = geoms[geom_tag]
     geom = myth_model.parse_geom(myth_headers.game_version(geom_header), geom_tag_data)
+    vertices = myth_model.geom_vertices(geom, myth_headers.content(geom_tag_data))
 
     # Update position for M2 center origin
     new_marker = marker._replace_raw(
@@ -2123,7 +2126,7 @@ def tfl2sb_model_marker(
         codec.World(int(new_marker.pos_y.value + min(min_y, max_y))),
         codec.World(int(new_marker.pos_x.value + max(min_x, max_x) - 1)),
         codec.World(int(new_marker.pos_y.value + max(min_y, max_y) - 1)),
-        new_marker
+        new_marker, marker_idx
     ]
     cell_bounds = bounds.copy()
 
@@ -2155,25 +2158,65 @@ def tfl2sb_model_marker(
         cell_bounds[3] = max(cell_bounds[3], cy)
 
     for b in model_bounds:
-        x_overlap = (
-            (bounds[0] >= b[0] and bounds[0] <= b[2]) or
-            (bounds[2] >= b[0] and bounds[2] <= b[2])
-        )
-        y_overlap = (
-            (bounds[1] >= b[1] and bounds[1] <= b[3]) or
-            (bounds[3] >= b[1] and bounds[3] <= b[3])
-        )
-        if x_overlap and y_overlap:
-            same_bounds = (
-                b[0] == bounds[0] and b[1] == bounds[1] and
-                b[2] == bounds[2] and b[3] == bounds[3]
-            )
+        same_x = b[0] == bounds[0] and b[2] == bounds[2]
+        same_y = b[1] == bounds[1] and b[3] == bounds[3]
+        same_bounds = same_x and same_y
+        x_min_overlap = bounds[0] >= b[0] and bounds[0] <= b[2]
+        x_max_overlap = bounds[2] >= b[0] and bounds[2] <= b[2]
+        y_min_overlap = bounds[1] >= b[1] and bounds[1] <= b[3]
+        y_max_overlap = bounds[3] >= b[1] and bounds[3] <= b[3]
+        has_x_overlap = x_min_overlap or x_max_overlap
+        has_y_overlap = y_min_overlap or y_max_overlap
+
+        x_overlap = 0
+        y_overlap = 0
+        if x_min_overlap and not same_x:
+            x_overlap = bounds[0] - b[2]
+        elif x_max_overlap and not same_x:
+            x_overlap = bounds[2] - b[0]
+        if y_min_overlap and not same_y:
+            y_overlap = bounds[1] - b[3]
+        elif y_max_overlap and not same_y:
+            y_overlap = bounds[3] - b[1]
+
+        if has_x_overlap and has_y_overlap:
             msg = ('MODEL_OVERLAP_DUPE_FIXED' if same_bounds else 'MODEL_OVERLAP')
+            orientation = (
+                utils.accurate_sinf(new_marker.yaw.value),
+                utils.accurate_cosf(new_marker.yaw.value)
+            )
+            x_sign = (x_overlap > 0) - (x_overlap < 0)
+            y_sign = (y_overlap > 0) - (y_overlap < 0)
+            l_r = (x_sign, y_sign) == orientation
+            other_marker = b[4]
+            other_idx = b[5]
+            # Model replacement map
+            if model_map and model_header.tag_id in model_map:
+                map_models = [m[0] for m in model_map[model_header.tag_id]]
+                if not l_r:
+                    map_models.reverse()
+                this_model, other_model = map_models
+
+                other_entry_idx = index_palette[other_marker.type][other_marker.palette_index]
+                markers[other_idx] = set_marker_tag(
+                    index_palette, entries, other_entry_idx, other_marker, other_model
+                )
+
+                new_marker = set_marker_tag(
+                    index_palette, entries, entry_idx, new_marker, this_model
+                )
+                bounds[4] = new_marker
+                cell_bounds[4] = new_marker
+                msg = f'MODEL_OVERLAP_SWAPPED {codec.decode_string(this_model)} / {codec.decode_string(other_model)}'
+
             print(
                 f'{msg} {tfl_header.tag_id} [{tfl_header.name}] '
                 f'{model_header.tag_id} [{model_header.name}] '
-                f'{new_marker.id} / {b[4].id} '
+                f'{new_marker.id} / {other_marker.id} '
+                f'orientation: {x_sign} {y_sign} {orientation} {l_r} '
+                f'amount: ({x_overlap}, {y_overlap}) '
                 f'pos: ({new_marker.pos_x}, {new_marker.pos_y}, {new_marker.pos_z}) '
+                f'yaw: {new_marker.yaw} pitch: {new_marker.pitch} '
             )
             if same_bounds:
                 return None
@@ -2183,10 +2226,23 @@ def tfl2sb_model_marker(
 
     return new_marker
 
+def set_marker_tag(index_palette, entries, entry_idx, marker, marker_tag):
+    palette_index = None
+    for p_idx, search_entry_idx in enumerate(index_palette[marker.type]):
+        if entries[search_entry_idx].marker_tag == marker_tag:
+            palette_index = p_idx
+            break
+    if palette_index is None:
+        new_entry_idx = len(entries)
+        entries.append(entries[entry_idx]._replace(marker_tag=marker_tag))
+        palette_index = len(index_palette[marker.type])
+        index_palette[marker.type].append(new_entry_idx)
+    return marker._replace(palette_index=palette_index)
+
 def tfl2sb_markers(
     tfl_header, mesh_cells,
     entries, markers, index_palette,
-    tag_map, is_solo
+    tag_map, is_solo, model_map
 ):
     if not is_solo:
         for idx in range(len(entries)):
@@ -2206,8 +2262,9 @@ def tfl2sb_markers(
         if marker.type == MarkerType.MODEL:
             new_marker = tfl2sb_model_marker(
                 tfl_header, mesh_cells,
-                entries, marker, index_palette,
-                tag_map, model_bounds, model_cell_bounds
+                entries, marker, markers, idx, index_palette,
+                tag_map, model_bounds, model_cell_bounds,
+                model_map
             )
             if new_marker is None:
                 to_remove.append(idx)
@@ -2274,8 +2331,8 @@ def tfl2sb_default_action_params(action):
         ('obmo', 'line', ParamType.WORLD_DISTANCE, [0.125]),
         ('plmo', 'spac', ParamType.WORLD_DISTANCE, [2]),
         ('lead', 'mrbf', ParamType.WORLD_DISTANCE, [12]),
-        ('lead', 'rata', ParamType.WORLD_DISTANCE, [4]),
         ('lead', 'flra', ParamType.WORLD_DISTANCE, [4]),
+        ('lead', 'rata', ParamType.WORLD_DISTANCE, [4]),
         ('girl', 'prra', ParamType.WORLD_DISTANCE, [20]),
         ('girl', 'radi', ParamType.WORLD_DISTANCE, [20]),
         # Add the timd parameter to use TFL style harass
@@ -2451,7 +2508,10 @@ def tfl2sb_cutscene(cutscene_tag, tag_map, mesh_cutscenes):
     else:
         return b''
 
-def tfl2sb_mesh(tfl_header, tag_content, tag_map, coll_map=None, vtfl=False):
+def tfl2sb_mesh(
+    tfl_header, tag_content, tag_map,
+    coll_map=None, vtfl=False, model_map=None
+):
     # 1. Parse TFL content
     tfl_tag_data = tfl_header.value + tag_content
     tfl_mesh_header = parse_header_version(1, tfl_tag_data)
@@ -2513,7 +2573,7 @@ def tfl2sb_mesh(tfl_header, tag_content, tag_map, coll_map=None, vtfl=False):
     model_cell_bounds = tfl2sb_markers(
         tfl_header, sb_mesh_cells,
         marker_entries, markers, index_palette,
-        tag_map, is_solo
+        tag_map, is_solo, model_map
     )
 
     # Convert map actions

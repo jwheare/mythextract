@@ -262,11 +262,32 @@ def tfl2sb_model(tfl_header, model_data):
     sb_model = model._replace_raw(
         mesh_cell_size=mesh_cell_size,
         mesh_cell_count=mesh_cell_count,
+        data_offset=model._data_size(),
         data_size=len(sb_model_data),
     )
     sb_full_content = sb_model.value + sb_model_data
     sb_header = myth_headers.tfl2sb(tfl_header, sb_full_content)
     return (sb_header, sb_full_content)
+
+def base_extents(vertices):
+    x = []
+    y = []
+    for vert in vertices:
+        if vert.z == 0:
+            x.append(vert.x)
+            y.append(vert.y)
+    return min(x), min(y), max(x), max(y)
+
+def clamp_verts_min(vertices, min_x):
+    for i, vert in enumerate(vertices):
+        if vert.x < min_x:
+            vertices[i] = vert._replace(x=min_x)
+
+def clamp_verts_max(vertices, max_x):
+    for i, vert in enumerate(vertices):
+        if vert.x > max_x:
+            vertices[i] = vert._replace(x=max_x)
+
 
 def print_model_info(model, data):
     model_data = myth_headers.content(data)
@@ -289,7 +310,6 @@ def parse_geom(game_version, data):
 def tfl2sb_geom(tfl_header, geom_data):
     # Parse TFL data straight into SB format, it's a strict subset,
     # so we just need to make sure we add the data at the end and adjust the offset
-
     geom = myth_headers.parse_tag_content(GeomFmt, geom_data)
 
     xx = []
@@ -531,6 +551,7 @@ def split_surface(geom, geom_data, model, model_data, surf_idx, edge):
         geometry_vertex_size=geometry_vertex_size,
         permutations_offset=permutations_offset,
         mesh_cell_offset=mesh_cell_offset,
+        data_offset=model._data_size(),
         data_size=len(new_model_values)
     )
     new_model_data = new_model.value + bytes(new_model_values)

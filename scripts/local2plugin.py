@@ -16,6 +16,7 @@ import mons_tag
 import myth_collection
 import tfl2sb_collection_map
 import tfl2sb_mesh_map
+import tfl2sb_model_map
 import mesh2web
 import utils
 
@@ -29,8 +30,10 @@ INTERFACE = os.environ.get('INTERFACE')
 CUTSCENES = (os.environ.get('CUTSCENES') == '1')
 SKIP_PROMPT = (os.environ.get('SKIP_PROMPT') == '1')
 SKIP_TFL_DEFAULT = (os.environ.get('SKIP_TFL_DEFAULT') == '1')
+DEFAULT_TAGS = os.environ.get('DEFAULT_TAGS')
 MESH_MAP = os.environ.get('MESH_MAP')
-LOCAL = os.environ.get('LOCAL')
+MODEL_MAP = os.environ.get('MODEL_MAP')
+LOCAL = (os.environ.get('LOCAL') == '1')
 
 
 # It uses a number of environment variables to control its behaviour.
@@ -44,6 +47,7 @@ LOCAL = os.environ.get('LOCAL')
 # LOCAL=1 writes converted tags back to a local folder instead of a plugin
 # SKIP_TFL_DEFAULT=1 skips preset object tags and other internal hardcoded tags that aren't referenced by any mesh, like postgame music and some internal effects. This is only recommended when converting back to a local
 # MESH_MAP=mauriac renames the meshes in Mauriac's Tale to ensure they're shown in the correct order in Myth 2. This flag references a source file that includes the rename map. This file needs to be edited to add more mesh name rewrites
+# MODEL_MAP=mauriac replaces models that overlap in Mauriac's Tale with left/right versions, bundled in DEFAULT_TAGS. This flag references a source file that includes the replacement map. This file needs to be edited to add more model replacements
 
 COLL_MAP = {}
 SKIP_RLE = {}
@@ -52,6 +56,10 @@ TFL_CONVERTED = []
 MESH_NAME_MAP = {}
 if MESH_MAP and MESH_MAP in tfl2sb_mesh_map.MAP:
     MESH_NAME_MAP = tfl2sb_mesh_map.MAP[MESH_MAP]
+
+MODEL_REPLACE_MAP = {}
+if MODEL_MAP and MODEL_MAP in tfl2sb_model_map.MAP:
+    MODEL_REPLACE_MAP = tfl2sb_model_map.MAP[MODEL_MAP]
 
 def build_coll_map(coll_map):
     skipped = []
@@ -97,6 +105,10 @@ def tfl_convert(
     for (tag_header, tag_data) in tag_map[tag_type].values():
         if DEBUG:
             print(tag_header.tag_type, tag_header.tag_id, tag_header.name)
+        if myth_headers.game_version(tag_header) == 2:
+            if DEBUG:
+                print('M2_TAG_SKIP_CONVERT', tag_header.tag_type, tag_header.tag_id, tag_header.name)
+            continue
         del_map.append(tag_header.tag_id)
         args = [tag_header, myth_headers.content(tag_data)]
         if pass_tag_map:
@@ -170,7 +182,9 @@ def convert_tfl(tag_map, cutscenes):
         tag_map['mesh'].pop('20m2', None)
     tfl_convert(
         'mesh', mesh_tag.tfl2sb_mesh, tag_map, 
-        extra_args=[COLL_MAP, (STOCK or MESH_VTFL)], cutscenes=cutscenes, name_map=MESH_NAME_MAP
+        extra_args=[
+            COLL_MAP, (STOCK or MESH_VTFL), MODEL_REPLACE_MAP
+        ], cutscenes=cutscenes, name_map=MESH_NAME_MAP
     )
 
     # Don't convert these now we're done with them
@@ -230,6 +244,8 @@ def main(local_folder, plugin_name, plugin_desc, output_dir):
         plugin_flags |= loadtags.PluginFlag.TAGSETS_LAST
 
     add_tags(local_folder, tag_map)
+    if DEFAULT_TAGS:
+        add_tags(DEFAULT_TAGS, tag_map)
     if TFL:
         build_coll_map(tfl2sb_collection_map.MAP)
         if not SKIP_TFL_DEFAULT:
@@ -320,6 +336,7 @@ def fix_model_views(model_header, tag_map, geom, geom_data, model, model_data):
     )
 
 def fix_tfl_models(tag_map):
+    new_tags = {'mode': {}, 'geom': {}}
     for model_id, (model_header, model_tag_data) in tag_map.get('mode', {}).items():
         model = myth_model.parse_model(model_tag_data)
         model_data = bytearray(myth_headers.content(model_tag_data))
@@ -359,6 +376,48 @@ def fix_tfl_models(tag_map):
             new_model_header, new_model_header.value + new_model_data
         )
 
+        if MODEL_REPLACE_MAP and new_model_header.tag_id in MODEL_REPLACE_MAP:
+            for tag_id, tag_name, minmax in MODEL_REPLACE_MAP[new_model_header.tag_id]:
+                clamped_model(
+                    tag_id, tag_name, minmax,
+                    new_model_header, new_model, new_model_data,
+                    new_geom_header, new_geom, new_geom_data,
+                    new_tags
+                )
+    for tt, ts in new_tags.items():
+        for ti, tv in ts.items():
+            tag_map[tt][ti] = tv
+
+def clamped_model(
+    tag_id, tag_name, minmax,
+    model_header, model, model_data,
+    geom_header, geom, geom_data,
+    new_tags
+):
+    model_header = model_header._replace(tag_id=tag_id, name=tag_name)
+    geom_header = geom_header._replace(tag_id=tag_id, name=tag_name)
+    model = model._replace(geometry_tag=tag_id)
+    model_data = model.value + model_data[model.data_offset:]
+    geom_data = bytearray(geom_data)
+    vertices = myth_model.geom_vertices(geom, geom_data)
+    min_x, _, max_x, _ = myth_model.base_extents(vertices)
+    if minmax == 'min':
+        geom = geom._replace(bounds_min_x=min_x)
+        myth_model.clamp_verts_min(vertices, min_x)
+    elif minmax == 'max':
+        geom = geom._replace(bounds_max_x=max_x)
+        myth_model.clamp_verts_max(vertices, max_x)
+    vertex_start = geom.data_offset + geom.vertex_offset
+    vertex_end = vertex_start + geom.vertex_size
+    geom_data[vertex_start:vertex_end] = vertices.value
+    geom_data[:geom.data_offset] = geom.value
+    new_tags['mode'][model_header.tag_id] = (
+        model_header, model_header.value + model_data
+    )
+    new_tags['geom'][geom_header.tag_id] = (
+        geom_header, geom_header.value + geom_data
+    )
+
 def prompt(plugin_path, text):
     exists = "[Exists] " if plugin_path.exists() else ""
     response = input(f"{exists}{text}: {plugin_path} [Y/n]: ").strip().lower()
@@ -383,6 +442,7 @@ def read_tags(root_dir):
                 # if header.tag_type != 'part':
                 #     continue
                 mesh_filter = [
+                    # 'rock',
                     # 'zm26',
                     # 'zm00',
                     # 'ambu',
@@ -430,8 +490,8 @@ if __name__ == "__main__":
     if len(sys.argv) < 2:
         print(f"Usage: python3 {sys.argv[0]} <local_folder> [<plugin_name> [<plugin_desc> [<output_dir>]]]")
         # FOUNDATION=1 ./scripts/tag2local.py tfl mesh all <plugin>
-        # FIX_INVIS_OBS=1 STOCK=1 CUTSCENES=1 TFL=1 DEBUG=1 ./scripts/local2plugin.py input/tfl/tfl AllFallen "All Your Fallen Are Belong to Us" m2/plugins
-        # MESH_MAP=mauriac FIX_INVIS_OBS=1 TFL=1 DEBUG=1 ./scripts/local2plugin.py input/tfl/tfl Mauriac "Sir Mauriac's Tale" m2/plugins
+        # MESH_VTFL=1 FIX_INVIS_OBS=1 STOCK=1 CUTSCENES=1 TFL=1 DEBUG=1 ./scripts/local2plugin.py input/tfl/tfl AllFallen "All Your Fallen Are Belong to Us" m2/plugins
+        # MODEL_MAP=mauriac MESH_MAP=mauriac MESH_VTFL=1 FIX_INVIS_OBS=1 TFL=1 DEBUG=1 ./scripts/local2plugin.py input/tfl/tfl Mauriac "Sir Mauriac's Tale" m2/plugins
         # LOCAL=1 SKIP_TFL_DEFAULT=1 TFL=1 DEBUG=1 ./scripts/local2plugin.py ~/Downloads/tfl-locals tfl-locals-converted blah ~/Downloads/
 
         sys.exit(1)
